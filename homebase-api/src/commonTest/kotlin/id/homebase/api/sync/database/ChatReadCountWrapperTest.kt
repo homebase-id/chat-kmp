@@ -302,15 +302,34 @@ class ChatReadCountWrapperTest {
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(3000), archivalStatus = 2))
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(4000), dataType = 202))
 
-            val (file, userDateMs) = assertNotNull(dbm.chatReadCount.selectLastActiveMessage(identityId, convId))
-            assertEquals(kept.fileMetadata.appData.uniqueId, file.fileMetadata.appData.uniqueId)
+            val (file, userDateMs) = assertNotNull(dbm.chatReadCount.selectLastActiveMessage(identityId, driveId, convId))
+            assertEquals(kept.fileMetadata.appData.uniqueId, file?.fileMetadata?.appData?.uniqueId)
             assertEquals(t.addMilliseconds(1000).milliseconds, userDateMs)
-            assertEquals(null, dbm.chatReadCount.selectLastActiveMessage(identityId, Uuid.random()))
+            assertEquals(null, dbm.chatReadCount.selectLastActiveMessage(identityId, driveId, Uuid.random()))
 
             suspend fun sentAt(ms: Long) = dbm.chatReadCount.selectMessageSentAt(identityId, convId, t.addMilliseconds(ms).milliseconds)
             assertEquals(kept.fileMetadata.appData.uniqueId, sentAt(1000)?.fileMetadata?.appData?.uniqueId)
             assertEquals(true, sentAt(2000)?.isSoftDeleted())
             assertEquals(null, sentAt(1500))
+        }
+    }
+
+    @Test
+    fun firstActiveMessage_skipsSoftDeletedMessages() = runTest {
+        DatabaseManager({ createInMemoryDatabase() }).use { dbm ->
+            val identityId = Uuid.random()
+            val driveId = Uuid.random()
+            val t = UnixTimeUtc.now()
+            val convId = Uuid.random()
+            suspend fun sentAt() = dbm.chatReadCount.selectFirstActiveMessageSentAt(identityId, driveId, convId)
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(1000), fileState = "deleted"))
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(2000), archivalStatus = 2))
+            assertEquals(null, sentAt())
+
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(4000)))
+            assertEquals(t.addMilliseconds(4000).milliseconds, sentAt())
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(3000), dataType = 202))
+            assertEquals(t.addMilliseconds(3000).milliseconds, sentAt())
         }
     }
 

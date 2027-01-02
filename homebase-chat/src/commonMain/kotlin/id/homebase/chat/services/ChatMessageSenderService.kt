@@ -38,7 +38,6 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.enqueued
-import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
@@ -296,7 +295,7 @@ class ChatMessageSenderService(
         val conversation =
             conversationStream.getConversationById(conversationId) ?: error("no conversation found")
 
-        if (!isStatusMessage && conversation.hasLeft()) {
+        if (!isStatusMessage && conversation.conversationState.hasLeft) {
             error("Cannot send messages to a group you have left")
         }
 
@@ -745,7 +744,7 @@ class ChatMessageSenderService(
         }
         if (failed.isEmpty()) return failed
         val members = conversationStream.getRecipients(conversationId)
-        if (conversationStream.getConversationById(conversationId)?.hasLeft() == true) return emptyList()
+        if (conversationStream.getConversationById(conversationId)?.conversationState?.hasLeft == true) return emptyList()
         return failed.filter { OdinId(it.recipient) in members }
     }
 
@@ -776,9 +775,6 @@ class ChatMessageSenderService(
             }
         }
     }
-
-    private fun ConversationUiModel.hasLeft() = conversationState == ConversationState.Left ||
-        conversationState == ConversationState.RejoinPending || conversationState == ConversationState.Removed
 
     private fun pushText(text: String, conversation: ConversationUiModel, recipients: List<OdinId>) = when {
         recipients.size <= 1 -> text

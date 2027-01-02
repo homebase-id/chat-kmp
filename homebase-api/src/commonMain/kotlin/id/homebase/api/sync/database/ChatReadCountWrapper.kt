@@ -231,11 +231,16 @@ class ChatReadCountWrapper(
         null
     }
 
-    /** The conversation's newest message that is not soft-deleted, with its `DriveMainIndex.userDate`. */
-    suspend fun selectLastActiveMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile, Long>? =
+    /** The conversation's newest message that is not soft-deleted, as [selectLastMessage] gives it. */
+    suspend fun selectLastActiveMessage(identityId: Uuid, driveId: Uuid, groupId: Uuid): Pair<HomebaseFile?, Long>? =
         databaseManager.readValue("chatReadCount.selectLastActiveMessage") {
-            delegate.selectLastActiveMessage(identityId, groupId).executeAsOneOrNull()
-        }?.let { OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader) to it.userDate }
+            delegate.selectLastActiveMessage(identityId, driveId, groupId).executeAsOneOrNull()
+        }?.let { headerOrNull(it.jsonHeader, groupId) to it.userDate }
+
+    suspend fun selectFirstActiveMessageSentAt(identityId: Uuid, driveId: Uuid, groupId: Uuid): Long? =
+        databaseManager.readValue("chatReadCount.selectFirstActiveMessageSentAt") {
+            delegate.selectFirstActiveMessageSentAt(identityId, driveId, groupId).executeAsOneOrNull()
+        }
 
     /** Raw stored lastReadTime (epoch ms) for a conversation, or null if none. */
     suspend fun selectLastReadTimeMs(groupId: Uuid): Long? =

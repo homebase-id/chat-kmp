@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
 import id.homebase.chat.services.ChatProtocol
@@ -54,6 +55,13 @@ internal class ConversationListHarness(
         awaitList { data -> data.row(conversationId)?.lastMessage?.text == "hello" }
     }
 
+    /** All that came before, in a chat of its own. */
+    suspend fun takesInWhatCame() {
+        val other = Uuid.random()
+        arrives(conversationFile(other, System.currentTimeMillis()))
+        everythingBeforeIsTakenIn(other, OdinId("alice.test"))
+    }
+
     fun text(conversationId: Uuid, from: OdinId, sentAt: Long) = textMessage(conversationId, "hello", sentAt, from)
 
     fun textMessage(conversationId: Uuid, text: String, sentAt: Long, from: OdinId, pending: Boolean = false) = file(
@@ -62,10 +70,10 @@ internal class ConversationListHarness(
         localTags = if (pending) listOf(ChatProtocol.isPendingSendTag) else emptyList(),
     )
 
-    /** The chat's file as our server has it once [archivalStatus] is on it. */
-    suspend fun fileWith(conversationId: Uuid, archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(conversationId)!!.let {
+    /** The chat's file as our server has it once [archivalStatus] is on it, [at] a time or just after the last change. */
+    suspend fun fileWith(conversationId: Uuid, archivalStatus: ArchivalStatus, at: Long? = null): HomebaseFile = fixture.getConversationFile(conversationId)!!.let {
         it.copy(fileMetadata = it.fileMetadata.copy(
-            updated = it.fileMetadata.updated.addMilliseconds(10),
+            updated = at?.let(::UnixTimeUtc) ?: it.fileMetadata.updated.addMilliseconds(10),
             appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
         ))
     }

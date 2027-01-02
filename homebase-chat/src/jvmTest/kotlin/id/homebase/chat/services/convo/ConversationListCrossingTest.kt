@@ -7,6 +7,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.XorIdUtil
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -26,7 +27,7 @@ class ConversationListCrossingTest {
     private val alice = OdinId("alice.test")
     private val base = System.currentTimeMillis()
 
-    private val ids = List(2_000) { Uuid.random() }
+    private val ids = List(1_999) { Uuid.random() } + XorIdUtil.getNewXorId(me.domainName, alice.domainName)
 
     private suspend fun ConversationListHarness.hears(vararg files: HomebaseFile) =
         fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, files.toList()))
@@ -83,6 +84,8 @@ class ConversationListCrossingTest {
     @Test
     fun whileTheChatIsArchivedAndDeletedAndMessagesBringItBack() = longList {
         val chat = ids.last()
+        // As the service does it: the file is active again, and the list hears of it.
+        stream.onBringBackConversation = { id, _, _ -> hears(conversationFile(id, base)) }
         val arriving = scope.async {
             for (i in 1..COUNT step 4) {
                 hears(conversationFile(chat, base + i, localTags = listOf(ChatProtocol.ConversationArchivedTag)))
@@ -93,7 +96,7 @@ class ConversationListCrossingTest {
             awaitTakenIn(chat)
         }
         readsStayWhile(arriving, chat)
-        assertEquals(ConversationState.Active, row(chat).conversationState)
+        awaitLong { it.row(chat)?.conversationState == ConversationState.Active }
     }
 
     @Test

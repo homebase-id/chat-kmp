@@ -75,6 +75,7 @@ import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.archivedconversations.ArchivedConversationsUiState
 import id.homebase.chat.archivedconversations.ArchivedConversationsViewModel
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.widget.SendFileSheet
 import id.homebase.chat.widget.ChatListCaptureOverlay
 import id.homebase.chat.widget.ChatMediaViewer
@@ -458,15 +459,12 @@ fun ConversationListScreen(
         }
 
         is ConversationListUiDialog.DeleteConversation -> {
-            // Detect "group I'm still an active member of" — in that case, surface
-            // a combined "Leave & delete" action instead of plain delete (which the
-            // service would reject with IllegalStateException). The user no longer
-            // has to leave first in a separate step.
+            // The service refuses to delete a group the user is still in.
             val convo = conversationsUiState.activeConversations
                 .find { it.conversation.id == dialog.conversationId }?.conversation
             val needsLeaveFirst = convo != null
                 && convo.isGroupConversation
-                && convo.conversationState == id.homebase.chat.data.ConversationState.Active
+                && convo.conversationState in listOf(ConversationState.Active, ConversationState.Archived)
 
             Dialog(onDismissRequest = { viewModel.dialogClosed() }) {
                 DialogCard(

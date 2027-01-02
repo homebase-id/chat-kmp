@@ -1,6 +1,9 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.ConversationState
+import id.homebase.chat.data.conversation
+import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.core.notifications.PendingNotificationTap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -87,6 +90,15 @@ class ConversationListPendingTapResolutionTest {
                 conversationIds = emptySet(),
             )
         )
+    }
+
+    @Test
+    fun aDeletedChatIsNotThereUntilItIsBack() {
+        val t = tap()
+        fun withChat(state: ConversationState) =
+            resolveNotificationTap(t, ConversationsData(items = listOf(conversation(convoA).copy(conversationState = state))).idsToOpen())
+        assertNull(withChat(ConversationState.Deleted))
+        for (state in ConversationState.entries - ConversationState.Deleted) assertEquals(t, withChat(state), "$state")
     }
 
     @Test

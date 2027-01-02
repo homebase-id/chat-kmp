@@ -11,7 +11,7 @@ import kotlin.uuid.Uuid
 
 private val FILLED_FROM_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0107")
 
-/** A chat is on this device to its very start. */
+/** A chat is on this device to its very start, perhaps without the deleted messages it starts with. */
 internal val CHAT_START = TimeRowCursor.startOf(UnixTimeUtc.ZeroTime)
 
 /**

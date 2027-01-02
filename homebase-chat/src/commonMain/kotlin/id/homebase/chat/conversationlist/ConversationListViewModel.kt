@@ -335,6 +335,7 @@ class ConversationListViewModel(
         scope = viewModelScope,
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
+        isMessageShown = chatMessageStream::isMessageShown,
         isExcludedFromView = ::isExcludedFromView,
         showFromHere = chatMessageStream::showAround,
         fetch = chatMessageStream::fetchAround,
@@ -1036,7 +1037,7 @@ class ConversationListViewModel(
                     val resolved = resolveNotificationTap(
                         // Not the one from before that call: picking another chat clears it.
                         tap = pendingNotificationTap.state.value,
-                        conversationIds = convosState.items.map { it.id }.toSet(),
+                        conversationIds = convosState.idsToOpen(),
                     ) ?: return@collect
                     Logger.i(tag = "NotifTap") {
                         "resolved convo=${resolved.conversationId} msg=${resolved.messageId} " +
@@ -2097,16 +2098,13 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val window = messageState.window
-                            val windowMessages = window.messages
+                            if (chatMessageStream.reloadIfNothingShows(conversationId, messageState)) {
+                                pendingScrollToLatest.add(conversationId)
+                                return@collect
+                            }
+                            val windowMessages = messageState.shown
                             var agentUiReplies: List<MessageUiModel> = emptyList()
                             val messagesModels = withContext(Dispatchers.Default) {
-                                // Soft-delete display lives at the SQL layer now (see
-                                // ChatMessageStream.fetchMessages): note-to-self filters
-                                // tombstones out, regular conversations keep them. We let
-                                // the in-memory window mirror SQL on the next page load —
-                                // a just-deleted note-to-self message remains visible as a
-                                // "Deleted File" tombstone briefly and disappears on the
-                                // next visit. Single source of truth.
                                 // Replies to a loaded agent card show on the card, so they neither take a row nor split the agent's cluster.
                                 val (messages, folded) = foldAgentUiReplies(windowMessages.filterNot { it.isHiddenByExit(exitedAt) })
                                 agentUiReplies = folded
@@ -2116,7 +2114,7 @@ class ConversationListViewModel(
                                 // ambiguously between loaded pages and read as "you've
                                 // reached the beginning" when you haven't.
                                 val models: MutableList<MessageListContentModel> = mutableListOf()
-                                if (window.hasOlderMessages) {
+                                if (messageState.showsOlder) {
                                     models.add(MessageListContentModel.LoadingOlder)
                                 } else if (window.serverHasMoreOlder) {
                                     // Local EOS: older history may still exist on the server.
@@ -2166,7 +2164,7 @@ class ConversationListViewModel(
                             // persist below still sees the id it landed on.
                             val targetMessageId = jumpCoordinator.pendingTarget
                             val indexOfMessageForScroll =
-                                (jumpCoordinator.resolvePendingJump(messagesModels)
+                                (jumpCoordinator.resolvePendingJump(messagesModels, isBeforeStart = messageState::hides)
                                     as? JumpTargetResolution.Landed)?.index
 
                             val newScroll = when {
@@ -2374,11 +2372,11 @@ class ConversationListViewModel(
         sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, cause))
     }
 
-    /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */
+    /** In the window but never rendered (past the exit cutoff, a moment left out, or from before the chat starts), so no window satisfies the jump. */
     private fun reportJumpTargetExcluded(conversationId: Uuid, messageId: Uuid) {
         Logger.w(tag = TAG) {
             "jump-to-message target excluded id=$conversationId message=$messageId — " +
-                "past exitedAt or a moment left out of the list"
+                "past exitedAt, a moment left out of the list, or from before the chat starts"
         }
         val afterExit = chatMessageStream.messageInWindow(conversationId, messageId)
             ?.isHiddenByExit(exitedAtFor(conversationId)) == true
@@ -2479,6 +2477,10 @@ internal fun resolveNotificationTap(
     if (tap == null) return null
     return tap.takeIf { conversationIds.contains(it.conversationId) }
 }
+
+/** Without the deleted ones, which count as not there yet: the message that brings one back can still be on its way. */
+internal fun ConversationsData.idsToOpen(): Set<Uuid> =
+    items.filter { it.conversationState != ConversationState.Deleted }.mapTo(HashSet()) { it.id }
 
 internal fun notificationTrigger(senderId: String, self: OdinId?): ConversationLoadTrigger =
     if (senderId == self?.domainName) ConversationLoadTrigger.ReminderResolved else ConversationLoadTrigger.NotificationResolved

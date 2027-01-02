@@ -15,6 +15,7 @@ import id.homebase.api.sync.FirstLoad
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.data.asLastMessage
 import id.homebase.chat.services.ChatProtocol
@@ -120,7 +121,7 @@ class ConversationStream(
     val shareableConversations: StateFlow<List<ShareableConversation>> =
         _shareableConversations.asStateFlow()
 
-    // Archived / left / removed threads are counted, matching the per-row unread badge.
+    // Archived / left / removed threads are counted, matching the per-row unread badge. A deleted one has no row.
     // Gated on hasUnreadCounts: before that pass every item reads 0, and emitting it would
     // blank the app-icon badge on each cold start until the enrichment lands.
     val totalUnreadCount: Flow<Int> = conversations
@@ -211,12 +212,28 @@ class ConversationStream(
     private val openingLock = Mutex()
     // endregion
 
-    // region Auto-unarchive: incoming message for archived conversation
-    /** Called when a message arrives for an archived conversation.
-     *  Wired in AppModule to ConversationService.unarchiveConversation(). */
-    var onUnarchiveConversation: (suspend (conversationId: Uuid) -> Unit)? = null
+    // region A message for an archived or deleted conversation
+    /** Called when a message [from] the other person [bringsBack] a conversation that is away since [awaySince].
+     *  Wired in AppModule to [ConversationService.bringBackConversation]. */
+    var onBringBackConversation: (suspend (conversationId: Uuid, from: OdinId?, awaySince: Instant?) -> Unit)? = null
 
-    private val autoUnarchiveGate = AutoUnarchiveGate()
+    /** Whether [m] brings its conversation back. Its file is then written, which is what its row follows. */
+    private suspend fun comesBackFor(m: MessageUiModel, isHeardLive: Boolean): Boolean {
+        val row = getConversationById(m.conversationId) ?: return false
+        if (!bringsBack(row.conversationState, row.awaySince, m, credentialsManager.getActiveDomain(), isHeardLive)) return false
+        scope.launch { bringBack(row.id, m.sender, row.awaySince) }
+        return true
+    }
+
+    private suspend fun bringBack(conversationId: Uuid, from: OdinId?, awaySince: Instant?) {
+        try {
+            onBringBackConversation?.invoke(conversationId, from, awaySince)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e) { "ConversationStream: failed to bring $conversationId back: ${e.message}" }
+        }
+    }
     // endregion
 
     /** Some conversation's preview is due. Wired in AppModule to [ConversationService.writePreviewsSoon]. */
@@ -504,8 +521,8 @@ class ConversationStream(
         // reaction emits fileModified + statisticsChanged with the same uniqueId);
         // collapsing by id would silently drop a real event. Re-processing a
         // same-id event is safe here: each branch below re-reads
-        // `matchingConversation` from the live [list], so unarchive /
-        // revive / orphan-placeholder no-op on the second pass, and the unread bump
+        // `matchingConversation` from the live [list], so bringing it back /
+        // orphan-placeholder no-op on the second pass, and the unread bump
         // is guarded by `sqlUserDate <= latestMessageTimestamp` in
         // [applyIncomingMessageBump], so re-emits carrying the original message's
         // userDate never double-count.
@@ -517,56 +534,10 @@ class ConversationStream(
                 || matchingConversation.conversationState == ConversationState.Removed
             ) continue
 
-            // region Auto-unarchive: Signal-style unarchive on incoming message
-            // A status message (rename, join, leave) or a card action reply is not re-engagement.
-            if (matchingConversation.conversationState == ConversationState.Archived &&
-                !m.leavesConversationRow && !m.isAuthoredBy(credentialsManager.getActiveDomain())
-            ) {
-                val change = list.changeRow(m.conversationId) {
-                    if (it.conversationState == ConversationState.Archived) it.copy(conversationState = ConversationState.Active, archivedAt = null) else it
-                }
-                if (change.before.row(m.conversationId)?.conversationState == ConversationState.Archived) {
-                    Logger.i("ConversationStream: unarchiving conversation ${m.conversationId} due to incoming message from ${m.originalAuthor}")
-                    scope.launch {
-                        try {
-                            onUnarchiveConversation?.invoke(m.conversationId)
-                        } catch (e: Exception) {
-                            Logger.e(e) { "ConversationStream: failed to unarchive conversation ${m.conversationId}: ${e.message}" }
-                        }
-                    }
-                }
-                // Fall through to updateConversationFromNewMessage below (don't continue)
-            }
-            // endregion
-
-            // region Recovery: revive deleted conversation on new incoming message
-            // Compare server-stamped *created* timestamp against the conversation's
-            // last-updated time. Using `created` (not `modified`) because the delete
-            // operation itself can bump `modified` on existing messages, causing a
-            // false-positive revival.
-            if (matchingConversation.conversationState == ConversationState.Deleted) {
-                val messageCreated = m.created
-                if (messageCreated <= matchingConversation.fileUpdated) {
-                    Logger.d("ConversationStream: skipping old message for deleted conversation ${m.conversationId} (msgCreated=$messageCreated <= convoUpdated=${matchingConversation.fileUpdated})")
-                    continue
-                }
-                Logger.i("ConversationStream: new message for deleted conversation ${m.conversationId} from=${m.originalAuthor} (msgCreated=$messageCreated > convoUpdated=${matchingConversation.fileUpdated}), reviving")
-                // Flip state to Active in memory so it reappears in the UI immediately
-                list.changeRow(m.conversationId) {
-                    if (it.conversationState == ConversationState.Deleted) it.copy(conversationState = ConversationState.Active) else it
-                }
-                updateConversationFromNewMessage(m, file.sqlUserDateMs())
-
-                // Intentionally do NOT trigger server-side recovery here. A
-                // drive-sync batch handler is the wrong place to enqueue
-                // outbox items — see [addPlaceholder] for the full
-                // rationale. If the server keeps delivering messages for a
-                // locally-deleted conversation, that conversation is
-                // already alive server-side; we simply re-align local state
-                // to match.
-                continue
-            }
-            // endregion
+            // Of a deleted one's messages only a deletion still counts: the text the row has would show once the chat is back.
+            if (!comesBackFor(m, isHeardLive = true) && matchingConversation.conversationState == ConversationState.Deleted &&
+                !(m.isDeleted && matchingConversation.newestMessage != null)
+            ) continue
 
             updateConversationFromNewMessage(m, file.sqlUserDateMs())
         }
@@ -795,8 +766,8 @@ class ConversationStream(
 
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
-        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
-        return mapToMessageData(last.first, credentialsManager) to last.second
+        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, chatDrive, conversationId) ?: return null to null
+        return last.first?.let { mapToMessageData(it, credentialsManager) } to last.second
     }
 
     override suspend fun loadConversation(conversationId: Uuid) {
@@ -839,9 +810,10 @@ class ConversationStream(
 
         for (c in incomingConversations) {
             val before = takeIn(c).before.row(c.id)
-            // A new row has no unread count yet; a later lastRead is another device's mark-as-read. Nothing else in a
-            // file changes the count.
-            if (before == null || c.lastRead > before.lastRead) markUnreadDirty(c.id)
+            // A new row has no unread count yet; a later lastRead is another device's mark-as-read; one that is back
+            // from its deletion still counts what was deleted. Nothing else in a file changes the count.
+            val isBack = before?.conversationState == ConversationState.Deleted && c.conversationState != ConversationState.Deleted
+            if (before == null || c.lastRead > before.lastRead || isBack) markUnreadDirty(c.id)
         }
 
         list.sortNewestFirst()
@@ -1130,8 +1102,8 @@ class ConversationStream(
     /**
      * ENRICHMENT — patches `newestMessage` on the already-loaded
      * rows by running `selectAllConversationPlusLastMessage` (JOIN against
-     * the message index) and applying each last message via
-     * [ConversationMapper.applyLastMessage].
+     * the message index) and putting each last message on its row, and
+     * brings back the archived and deleted ones that got a message since.
      *
      * Safe to defer, safe to skip, safe to retry on failure — the result
      * is either improved rows or no change. Never block the basic emit
@@ -1164,7 +1136,6 @@ class ConversationStream(
         val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
 
         val current = list.now
-        val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { row ->
             val ui = row.copy(previewDue = false)
             if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
@@ -1173,20 +1144,8 @@ class ConversationStream(
             val newest = msgByConversation[ui.id] ?: return@map ui
             val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
             else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@map ui
-            if (message == null) return@map ui
-            val patched = mapper.applyLastMessage(ui, message, domain, sqlUserDateMs = sentMs)
-            val archivedAt = patched.archivedAt
-            if (archivedAt == null || !shouldAutoUnarchive(
-                    state = patched.conversationState,
-                    archivedAt = archivedAt,
-                    lastMessageUserDate = sentMs
-                        ?.let { Instant.fromEpochMilliseconds(it) }
-                        ?: patched.latestMessageTimestamp,
-                    lastMessageIsFromActiveUser = patched.newestMessage?.isMine == true,
-                )
-            ) return@map patched
-            toUnarchive += ui.id to archivedAt
-            patched.copy(conversationState = ConversationState.Active, archivedAt = null)
+            val last = message?.let { mapToMessageData(it, credentialsManager) } ?: return@map ui
+            ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
         }
 
         val change = list.change {
@@ -1198,18 +1157,8 @@ class ConversationStream(
         writeDuePreviews(change)
         correctStoredPreviews(domain)
 
-        for ((id, baseline) in toUnarchive) {
-            if (!autoUnarchiveGate.markFired(id, baseline)) continue
-            Logger.i("ConversationStream: auto-unarchiving $id — message arrived after it was archived")
-            try {
-                onUnarchiveConversation?.invoke(id)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Never let one bad conversation file abort the enrichment pass.
-                Logger.e(e) { "ConversationStream: failed to auto-unarchive $id: ${e.message}" }
-            }
-        }
+        // Not the row's newest message: that may be a deleted one, which brings nothing back.
+        for (row in current.items) if (row.awaySince != null) lastActiveMessage(row.id).first?.let { comesBackFor(it, isHeardLive = false) }
 
         Logger.i(tag = "ConvListPerf") {
             "enrichWithLastMessages end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
@@ -1630,7 +1579,8 @@ class ConversationStream(
     }
 }
 
-private fun sumUnread(data: ConversationsData): Int = data.items.sumOf { it.unreadCount }
+private fun sumUnread(data: ConversationsData): Int =
+    data.items.sumOf { if (it.conversationState == ConversationState.Deleted) 0 else it.unreadCount }
 
 data class ConversationsData(
     val dataReady: Boolean = true,

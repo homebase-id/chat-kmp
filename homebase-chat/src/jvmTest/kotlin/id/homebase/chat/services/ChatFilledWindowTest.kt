@@ -675,7 +675,7 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
         val messages = device.server.messages
         device.has(completeSince = 0)
         device.stream.loadConversation(conversationId)
-        comesLive(device, messages.take(60))
+        comesLive(device, messages.take(60).map(device::file))
 
         syncBrings(device, messages.drop(60))
 
@@ -726,21 +726,11 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
         device.has(*messages.take(900).toTypedArray(), completeSince = 0)
         device.stream.loadConversation(conversationId)
         device.stream.loadOlderMessages(conversationId)
-        comesLive(device, messages.subList(5, 6))
+        comesLive(device, messages.subList(5, 6).map(device::file))
 
         syncBrings(device, messages.takeLast(1))
 
         device.assertShows(messages.subList(5, 6), messages.takeLast(2 * page + 1))
-    }
-
-    private suspend fun TestScope.comesLive(device: Device, arrived: List<Sent>) {
-        val surfaced = CompletableDeferred<Unit>()
-        val files = arrived.map { device.file(it) }
-        files.forEach { device.app.commit(it) }
-        device.app.onSurfaced = { if (it.size == files.size) surfaced.complete(Unit) }
-        runCurrent()
-        device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
-        surfaced.await()
     }
 
     @Test

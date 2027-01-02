@@ -170,16 +170,8 @@ class PaginatedConversationState(
     ) {
         _windows.update { current ->
             val existing = if (merge) current[conversationId]?.messages.orEmpty() else emptyList()
-            val combined = if (existing.isEmpty()) {
-                messages
-            } else {
-                val byId = LinkedHashMap<Uuid, MessageUiModel>()
-                for (msg in existing) byId[msg.id] = msg
-                for (msg in messages) byId[msg.id] = msg
-                byId.values.toList()
-            }
             current + (conversationId to MessageWindow(
-                messages = combined.sortedBy { it.userDate },
+                messages = existing.with(messages),
                 olderCursor = olderCursor,
                 newerCursor = newerCursor,
                 hasOlderMessages = hasOlderMessages,
@@ -200,9 +192,7 @@ class PaginatedConversationState(
             // Existing-wins on duplicate id: the in-memory window may carry
             // upserts (versionTag bumps from stream events) that the freshly
             // fetched older page doesn't reflect.
-            val combined = (existing.messages + olderMessages)
-                .distinctBy { it.id }
-                .sortedBy { it.userDate }
+            val combined = olderMessages.with(existing.messages)
 
             val (trimmed, newerCursor, hasNewer) = trimTail(
                 combined, existing.newerCursor, existing.hasNewerMessages
@@ -227,9 +217,7 @@ class PaginatedConversationState(
     ) {
         _windows.update { current ->
             val existing = current[conversationId] ?: return@update current
-            val combined = (existing.messages + newerMessages)
-                .distinctBy { it.id }
-                .sortedBy { it.userDate }
+            val combined = existing.messages.with(newerMessages)
 
             val (trimmed, olderCursor, hasOlder) = trimHead(
                 combined, existing.olderCursor, existing.hasOlderMessages
@@ -256,14 +244,19 @@ class PaginatedConversationState(
         if (incoming.isEmpty()) return
         _windows.update { current ->
             val existing = current[conversationId]?.takeUnless { it.hasNewerMessages } ?: return@update current
-            val byId = existing.messages.associateBy { it.id }.toMutableMap()
-            for (msg in incoming) {
-                byId[msg.id] = msg
-            }
-            current + (conversationId to existing.copy(
-                messages = byId.values.sortedBy { it.userDate }
-            ))
+            current + (conversationId to existing.copy(messages = existing.messages.with(incoming)))
         }
+    }
+
+    /**
+     * One row per message, and per file: our server drops the id of a message that is deleted, which then goes by its file's.
+     * A file never comes back from being deleted, so a row that says otherwise was read before.
+     */
+    private fun List<MessageUiModel>.with(incoming: List<MessageUiModel>): List<MessageUiModel> {
+        val deleted = (this + incoming).filter { it.isDeleted }.mapTo(HashSet()) { it.fileId }
+        val byFile = incoming.filter { it.isDeleted || it.fileId !in deleted }.associateBy { it.fileId }
+        val kept = filterNot { row -> byFile[row.fileId]?.let { it.id != row.id } == true }
+        return (kept.associateBy { it.id } + byFile.values.associateBy { it.id }).values.sortedBy { it.userDate }
     }
 
     fun removeMessage(messageId: Uuid) {
@@ -274,8 +267,11 @@ class PaginatedConversationState(
         }
     }
 
-    fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
-        window.copy(messages = window.messages.filter { it.fileId != fileId })
+    /** By id too: a message just sent can still have the file id it had on this device. */
+    fun remove(conversationId: Uuid, gone: List<MessageUiModel>) = updateWindow(conversationId) { window ->
+        val ids = gone.mapTo(HashSet()) { it.id }
+        val files = gone.mapTo(HashSet()) { it.fileId }
+        window.copy(messages = window.messages.filterNot { it.id in ids || it.fileId in files })
     }
 
     fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }

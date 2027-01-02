@@ -37,11 +37,10 @@ import kotlin.uuid.Uuid
  *   can render. No DB calls, no fan-out. Safe to call in the fast first-
  *   paint path.
  *
- *   ENRICHMENT — [applyLastMessage] and [applyAdmins] are pure patchers
- *   that upgrade an already-basic row with optional data. They never
- *   fail-fatal (applyLastMessage returns the input on a bad message).
+ *   ENRICHMENT — the stream puts each row's last message on it. Here only a
+ *   single conversation gets its own, in [mapLoadedConversation].
  *
- * [mapToConversationUi] composes all three for the incremental-update and
+ * [mapToConversationUi] composes the steps for the incremental-update and
  * single-row paths that want a fully-enriched row in one call.
  */
 class ConversationMapper(
@@ -210,7 +209,7 @@ class ConversationMapper(
                     // for the enrich JOIN. Fall back to file creation for never-stamped
                     // or message-less threads so a freshly-created thread (e.g. one
                     // started alongside a connection request, before any messages have
-                    // flowed) still sorts by recency. applyLastMessage overwrites this
+                    // flowed) still sorts by recency. The last message overwrites this
                     // once the real last message is loaded.
                     latestMessageTimestamp = localAppData?.latestMessageTimestamp?.toInstant()
                         ?: metadata.created.toInstant(),
@@ -230,9 +229,7 @@ class ConversationMapper(
                     isGroup = isGroup,
                     isLegacyGroup = isLegacyGroup,
                     exitedAt = exitedAt,
-                    archivedAt = if (conversationState == ConversationState.Archived) {
-                        localAppData?.archivedAt?.toInstant()
-                    } else null,
+                    awaySince = if (conversationState == ConversationState.Archived) conversationFile.awaySince() else null,
                     fileUpdated = metadata.updated.toInstant(),
                     fileCreated = metadata.created.toInstant(),
                 )
@@ -287,16 +284,11 @@ class ConversationMapper(
     }
 
     /**
-     * ENRICHMENT — patches `newestMessage` and `latestMessageTimestamp`
-     * on an already-basic row.
+     * Patches `newestMessage` and `latestMessageTimestamp` on an already-basic row.
      *
      * Returns the input unchanged if the last-message file fails to map
      * (corrupt payload, decryption failure, …). Never throws.
      *
-     * This is a per-row patcher; callers in [ConversationStream] invoke
-     * it in a loop over rows from `selectAllConversationPlusLastMessage`.
-     */
-    /**
      * @param sqlUserDateMs Authoritative `DriveMainIndex.userDate` for the
      *   message row. When provided, drives the conversation's
      *   `latestMessageTimestamp` directly rather than the clamped
@@ -306,7 +298,7 @@ class ConversationMapper(
      *   `DriveMainIndex`). Use [HomebaseFile.sqlUserDateMs] to derive it
      *   from a freshly-received file when there's no SQL projection at hand.
      */
-    suspend fun applyLastMessage(
+    private suspend fun applyLastMessage(
         ui: ConversationUiModel,
         lastMsgFile: HomebaseFile,
         domain: OdinId,
@@ -364,7 +356,7 @@ class ConversationMapper(
 
     suspend fun lastMessageHere(conversation: ConversationUiModel): LastMessageHere? {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val newest = if (conversation.isWithSelf) dbm.chatReadCount.selectLastActiveMessage(identityId, conversation.id)
+        val newest = if (conversation.isWithSelf) dbm.chatReadCount.selectLastActiveMessage(identityId, chatTargetDrive.alias, conversation.id)
         else dbm.chatReadCount.selectLastMessage(identityId, conversation.id, conversation.shownUntilMs)
         return newest?.first?.let { mapToMessageData(it, credentialsManager) }
             ?.asLastMessage(UnixTimeUtc(newest.second), credentialsManager.requireActiveDomain())
@@ -394,6 +386,7 @@ class ConversationMapper(
             admins = setOf(domain),
             conversationState = ConversationState.Deleted,
             isGroup = conversationFile.isTaggedGroup(),
+            awaySince = conversationFile.awaySince(),
             fileUpdated = metadata.updated.toInstant(),
             fileCreated = metadata.created.toInstant(),
         )
