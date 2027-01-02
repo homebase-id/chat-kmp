@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -40,12 +41,15 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import id.homebase.core.security.SecurityHints
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.resources.MR
+import id.homebase.resources.security_title
 import id.homebase.resources.settings_account
 import id.homebase.resources.settings_appearance
 import id.homebase.resources.settings_category_general
@@ -65,6 +69,7 @@ internal enum class SettingsCategory(
     val icon: ImageVector,
 ) {
     General(MR.string.settings_category_general, Icons.Outlined.Tune),
+    Security(MR.string.security_title, Icons.Outlined.Security),
     Apps(MR.string.settings_section_apps, HomebaseIcons.Apps),
     Notifications(MR.string.settings_notifications, Icons.Outlined.Notifications),
     Account(MR.string.settings_account, Icons.Outlined.ManageAccounts),
@@ -75,6 +80,13 @@ internal enum class SettingsCategory(
     Help(MR.string.settings_help, Icons.AutoMirrored.Outlined.HelpOutline),
 }
 
+private val SettingsCategory.place: SecurityPlace?
+    get() = when (this) {
+        SettingsCategory.Security -> SecurityPlace.Security
+        SettingsCategory.Account -> SecurityPlace.YourDomain
+        else -> null
+    }
+
 internal data class SettingsPaneTarget(
     val category: SettingsCategory,
     val appsPage: AppsPage? = null,
@@ -82,6 +94,8 @@ internal data class SettingsPaneTarget(
     val sentCard: SentCard? = null,
     // Opened over [appsPage]'s own app, whose Open row would only lead back.
     val fromApp: Boolean = false,
+    val yourDomain: Boolean = false,
+    val helpOthers: Boolean = false,
 )
 
 /**
@@ -93,6 +107,14 @@ internal object SettingsPaneRequest {
 
     fun open(category: SettingsCategory, appsPage: AppsPage? = null, fromApp: Boolean = false) {
         pending = SettingsPaneTarget(category, appsPage, fromApp = fromApp)
+    }
+
+    fun openYourDomain() {
+        pending = SettingsPaneTarget(SettingsCategory.Account, yourDomain = true)
+    }
+
+    fun openSecurity(helpOthers: Boolean) {
+        pending = SettingsPaneTarget(SettingsCategory.Security, helpOthers = helpOthers)
     }
 
     fun openProfileCard(sentCard: SentCard? = null) {
@@ -107,6 +129,7 @@ internal fun SettingsSidebar(
     selected: SettingsCategory,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier = Modifier,
+    hints: SecurityHints = SecurityHints(),
 ) {
     val rowBounds = remember { mutableStateMapOf<SettingsCategory, Rect>() }
     val target = rowBounds[selected]
@@ -149,6 +172,7 @@ internal fun SettingsSidebar(
             NavigationDrawerItem(
                 label = { Text(stringResource(category.label)) },
                 icon = { Icon(category.icon, contentDescription = null) },
+                badge = attentionMark(category.place?.let(hints::at) == true),
                 selected = category == selected,
                 onClick = { onSelect(category) },
                 modifier = Modifier

@@ -6,6 +6,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.core.contactbook.EmergencyContactService
 import id.homebase.core.logging.LogFileExporter
 import id.homebase.core.logging.LoggerConfig
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityHints
 import id.homebase.core.util.PlatformInfo
 import id.homebase.core.util.isDesktop
 import id.homebase.core.util.isMobile
@@ -21,7 +23,10 @@ import kotlinx.coroutines.launch
 class HomeViewModel(
     platformInfo: PlatformInfo,
     emergencyContacts: EmergencyContactService,
+    securityCheck: SecurityCheck,
 ): ViewModel() {
+    val securityHints: StateFlow<SecurityHints> = securityCheck.hints
+
     /** A person I can locate has gone quiet for over 2 days — dot on the Location card. */
     val locationAttention: StateFlow<Boolean> = emergencyContacts.hasStale
 

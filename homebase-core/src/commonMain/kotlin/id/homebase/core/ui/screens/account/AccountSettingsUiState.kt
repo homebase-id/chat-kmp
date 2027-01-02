@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.account
 
 import id.homebase.api.client.storage.StorageUsage
+import id.homebase.core.security.Checked
 
 data class AccountSettingsUiState(
     /** The identity's plan and storage, from GET /api/v2/plan; null when the server has no hosting plans. */
@@ -9,6 +10,8 @@ data class AccountSettingsUiState(
     val isLoading: Boolean = true,
     /** "How to upgrade" was tapped: the dialog saying where the owner is going (or who to contact) is open */
     val showUpgradeDialog: Boolean = false,
+    /** When the account is deleted, in ms since 1970; an answer of null says no deletion is scheduled. */
+    val plannedDeletion: Checked<Long?> = Checked.Checking,
     val uiEvent: AccountSettingsUiEvent? = null,
 )
 
@@ -18,6 +21,10 @@ sealed interface AccountSettingsUiAction {
     data object UpgradeContinueClicked : AccountSettingsUiAction
     data object PublicPageClicked : AccountSettingsUiAction
     data object UpgradeDialogDismissed : AccountSettingsUiAction
+
+    /** The owner went to schedule or cancel the deletion there. */
+    data object DeletionPageOpened : AccountSettingsUiAction
+    data object CameBack : AccountSettingsUiAction
 }
 
 /**

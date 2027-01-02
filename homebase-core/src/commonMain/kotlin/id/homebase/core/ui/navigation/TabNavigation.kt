@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import androidx.navigation.FloatingWindow
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
@@ -23,6 +24,11 @@ internal fun NavController.openApp(app: Route) {
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/** Leaves the screen under any open pane. */
+internal fun NavController.closePanes() {
+    while (currentBackStackEntry?.destination is FloatingWindow && popBackStack()) { }
 }
 
 // A share from another app opens its composer over [app]; one started in the app, over the screen it came from.

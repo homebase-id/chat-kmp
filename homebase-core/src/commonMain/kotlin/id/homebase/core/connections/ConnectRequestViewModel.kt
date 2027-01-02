@@ -101,18 +101,6 @@ class ConnectRequestViewModel(
             ConnectRequestAction.DismissAlreadySentDialog ->
                 _state.update { it.copy(alreadySentRecipient = null) }
 
-            ConnectRequestAction.OpenOwnerConsoleClicked -> {
-                val owner = ownerSessionRepository.user.value ?: return
-                _state.update {
-                    it.copy(
-                        alreadySentRecipient = null,
-                        uiEvent = ConnectRequestEvent.OpenUrl(
-                            "https://${owner.odinId.domainName}/owner/connections"
-                        ),
-                    )
-                }
-            }
-
             // Built on tap, not with the failure: on desktop the return URL starts a local callback server.
             ConnectRequestAction.OpenDataUpgradeClicked -> {
                 val owner = ownerSessionRepository.user.value ?: return
@@ -341,7 +329,6 @@ sealed interface ConnectRequestAction {
     data class MessageChanged(val value: String) : ConnectRequestAction
     data class SendClicked(val circleIds: Set<String>) : ConnectRequestAction
     data object DismissAlreadySentDialog : ConnectRequestAction
-    data object OpenOwnerConsoleClicked : ConnectRequestAction
     /** Opens the owner console's data-upgrade page, from a "your identity needs an update" refusal. */
     data object OpenDataUpgradeClicked : ConnectRequestAction
     data object EventConsumed : ConnectRequestAction

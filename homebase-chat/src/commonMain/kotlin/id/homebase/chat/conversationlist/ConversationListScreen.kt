@@ -88,6 +88,7 @@ import id.homebase.chat.widget.NewUserWelcome
 import id.homebase.chat.widget.NewUserWelcomePane
 import id.homebase.chat.widget.isSearchingConversations
 import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.chat.widget.StickerCreatorSheet
 import id.homebase.core.localization.TranslationUtil
@@ -250,6 +251,7 @@ fun ConversationListScreen(
             onCancel = { viewModel.onAction(ConversationListUiAction.DismissStickerCreate) },
         )
     }
+    val blockUser = rememberBlockUser(snackbarHostState)
     LaunchedEffect(Unit) {
         extendPermissionViewModel.navigateAwayRequest.collect {
             viewModel.onAction(ConversationListUiAction.ClearSelection)
@@ -366,6 +368,8 @@ fun ConversationListScreen(
                     preparedReport = null
                     OpenUrlFailures.report()
                 }
+
+                is ConversationListUiEvent.AskToBlock -> blockUser(event.odinId)
 
                 is ConversationListUiEvent.OpenSendConnectionRequestDialog ->
                     onOpenConnectRequest(event.odinId)

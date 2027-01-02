@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.contactbook
 
 import androidx.compose.animation.AnimatedContent
+import id.homebase.api.common.OdinId
 import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.PersonAdd
@@ -118,6 +119,7 @@ fun ContactBookScreen(
     calls: CallsTabSlot?,
     onProfileClick: () -> Unit,
     onOpenConversation: (Uuid) -> Unit,
+    onOpenContact: (OdinId) -> Unit,
     onShareCard: (() -> Unit)?,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -415,6 +417,7 @@ fun ContactBookScreen(
     ConnectRequestBottomSheet(
         viewModel = connectRequestViewModel,
         snackbarHostState = snackbarHostState,
+        onOpenContact = onOpenContact,
         onNavigateToConversation = onOpenConversation,
     )
 }

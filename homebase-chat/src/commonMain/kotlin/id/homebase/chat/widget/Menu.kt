@@ -368,7 +368,7 @@ internal fun ReceivedMessagePopup(
     onMoment: () -> Unit = {},
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
-    onBlock: () -> Unit,
+    onBlock: (() -> Unit)?,
     onReport: () -> Unit,
 ) {
     val policy = message.actionPolicy
@@ -463,12 +463,14 @@ internal fun ReceivedMessagePopup(
                         imageVector = Icons.Filled.Delete,
                     )
                     HorizontalDivider()
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onBlock,
-                        text = stringResource(MR.string.chat_message_block),
-                        imageVector = Icons.Filled.Block,
-                    )
+                    if (onBlock != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onBlock,
+                            text = stringResource(MR.string.chat_message_block),
+                            imageVector = Icons.Filled.Block,
+                        )
+                    }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onReport,

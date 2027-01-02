@@ -154,6 +154,19 @@ class MailProvider(
         health
     }
 
+    /** Writes the email DNS records again and sets up outbound sending. Safe to run more than once. */
+    suspend fun publishDnsRecords(): MailDnsPublishResult = ownToken {
+        val creds = requireCreds()
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, "$BASE/owner/publish-dns-records"),
+            token = creds.accessToken,
+            jsonBody = "{}",
+            secret = creds.secret,
+        )
+        throwForFailure(response)
+        deserialize<MailDnsPublishResult>(response.body)
+    }
+
     suspend fun getMailboxStatus(): MailboxStatusResult = ownToken {
         val creds = requireCreds()
         val response = encryptedGet(

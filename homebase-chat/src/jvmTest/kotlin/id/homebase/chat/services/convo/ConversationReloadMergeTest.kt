@@ -239,4 +239,13 @@ class ConversationReloadMergeTest {
         assertEquals(1, data.withInserted(diskBasic()).items.size)
         assertEquals(data, data.withInserted(diskBasic()))
     }
+
+    @Test
+    fun aDeletedRowStaysOverAnOlderFile() {
+        fun at(ms: Long, state: ConversationState) = diskBasic(state = state).copy(fileUpdated = Instant.fromEpochMilliseconds(ms))
+        val deleted = at(20, ConversationState.Deleted)
+        fun afterReloadWith(disk: ConversationUiModel) = reloadedRows(listOf(deleted), listOf(disk)).items.single().conversationState
+        assertEquals(ConversationState.Deleted, afterReloadWith(at(10, ConversationState.Active)))
+        assertEquals(ConversationState.Active, afterReloadWith(at(21, ConversationState.Active)))
+    }
 }

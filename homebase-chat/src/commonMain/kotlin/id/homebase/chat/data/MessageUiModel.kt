@@ -181,6 +181,9 @@ data class MessageUiModel(
     fun isFromActiveUser(activeDomain: OdinId?): Boolean =
         originalAuthor == null || originalAuthor == activeDomain
 
+    /** Who Block on this message means: in a group the author it shows, in a 1:1 the other person, on a forward too. */
+    fun blockTarget(isGroupConversation: Boolean): OdinId? = if (isGroupConversation) originalAuthor else sender
+
     /**
      * True when this message lives in a 1:1 conversation between [self] and
      * [sender] — i.e. `XorId(self, sender) == conversationId`.

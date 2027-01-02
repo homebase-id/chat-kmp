@@ -77,10 +77,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.LocalContentColor
@@ -116,6 +118,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import co.touchlab.kermit.Logger
+import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DatabaseUpgradeState
 import id.homebase.api.youauth.AppClients
@@ -125,7 +128,6 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.auth.login.LoginScreen
 import id.homebase.chat.addgroupmembers.AddGroupMembersScreen
 import id.homebase.chat.archivedconversations.ArchivedConversationsScreen
-import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
 import id.homebase.chat.miniapp.MiniAppGateHost
@@ -217,6 +219,8 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
+import id.homebase.core.ui.screens.domain.YourDomainScreen
+import id.homebase.core.ui.screens.security.SecurityScreen
 import id.homebase.core.ui.screens.settings.SettingsActions
 import id.homebase.core.ui.screens.settings.SettingsCategory
 import id.homebase.core.ui.screens.settings.AppsPage
@@ -300,6 +304,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
+import id.homebase.core.ui.screens.nudge.SecurityCard
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -318,6 +323,7 @@ import id.homebase.core.ui.screens.contactbook.components.ContactCardSaveHost
 import id.homebase.core.ui.screens.contactbook.detail.ContactDetailScreen
 import id.homebase.core.ui.screens.contactbook.CallsTabSlot
 import id.homebase.core.ui.screens.contactbook.ContactTab
+import id.homebase.core.ui.screens.contactbook.contactUniqueId
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesScreen
 import id.homebase.resources.chat_contact_card_saved_body
 import id.homebase.resources.chat_contact_card_saved_open
@@ -373,6 +379,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
 import id.homebase.core.updater.UpdatePrompt
 import id.homebase.core.util.isCompactHeight
+import id.homebase.core.widget.AttentionMark
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -408,6 +415,7 @@ import androidx.compose.ui.window.DialogProperties
 import id.homebase.resources.profile_card_nfc_shared
 import id.homebase.resources.pending_upgrade_title
 import id.homebase.resources.database_upgrade_snackbar
+import id.homebase.resources.needs_attention
 import id.homebase.resources.pending_upgrade_message
 import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
@@ -420,6 +428,9 @@ import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityHint
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 import id.homebase.core.widget.HoverTooltip
 
@@ -511,6 +522,8 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val isExpanded = isExpandedLayout()
+    val securityCheck = koinInject<SecurityCheck>()
+    val securityHints by securityCheck.hints.collectAsStateWithLifecycle()
     val showNavigationRail = usesNavigationRail()
     // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
     val keyboardOpen = keyboardAsState()
@@ -541,19 +554,37 @@ fun AppNavHost(
     val selectedItem = topLevelRoutes.selectedFor(selectedTab)
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
-    // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
-    val openContactBook: () -> Unit = {
-        if (contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS) {
-            contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
-        }
+    // Contacts keeps its tab when none is asked for, but doesn't open on Calls, which has its own card.
+    // The tab is not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
+    val openContacts: (ContactTab?) -> Unit = { asked ->
+        val tab = asked ?: ContactTab.KNOWN.takeIf { contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS }
+        if (tab != null) contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(tab))
         navController.openApp(Route.ContactBook)
     }
-    // Not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
-    val openCalls: () -> Unit = {
-        contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
-        navController.openApp(Route.ContactBook)
-    }
+    // The notification collector may have started before sign-in, when there is no contact book yet.
+    val currentContactBookViewModel by rememberUpdatedState(contactBookViewModel)
+    val currentOpenContacts by rememberUpdatedState(openContacts)
+    val openContact: (OdinId) -> Unit = { navController.navigateToIdentity(it.domainName) }
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
+    val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
+        when {
+            place == SecurityPlace.Email -> navController.openApp(Route.Email)
+            isDesktopOrWeb() && isExpanded -> {
+                if (place == SecurityPlace.YourDomain) SettingsPaneRequest.openYourDomain() else SettingsPaneRequest.openSecurity(helpOthers)
+                navController.closePanes()
+                navController.navigate(Route.Settings) { launchSingleTop = true }
+            }
+            place == SecurityPlace.YourDomain -> navController.navigate(Route.YourDomain) { launchSingleTop = true }
+            else -> {
+                navController.closePanes()
+                // Opened anew, so it asks again for what the tapped notification is about.
+                if (navController.currentBackStackEntry?.destination?.hasRoute(Route.SecuritySettings::class) == true) navController.popBackStack()
+                navController.navigate(Route.SecuritySettings(helpOthers))
+            }
+        }
+    }
+    // The notification collector outlives the window size it started with.
+    val currentOpenSecurityPlace by rememberUpdatedState(openSecurityPlace)
     val openChats: () -> Unit = { navController.openApp(Route.ChatList) }
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -690,10 +721,20 @@ fun AppNavHost(
                 onLater = viewModel::putOffUpgrade,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
+            // One card at a time: an update, a data upgrade, security, then the public page.
+            val cardRoom = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None
+            // Its own tab already shows an email problem.
+            val securityCard = securityHints.card?.takeUnless { it.place == SecurityPlace.Email && entry.destination.hasRoute<Route.Email>() }
+            SecurityCard(
+                hint = securityCard.takeIf { cardRoom },
+                onReview = { openSecurityPlace(it.place, it == SecurityHint.FriendWaiting) },
+                onLater = securityCheck::later,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
             if (showsNudge) {
                 PublicPageNudge(
                     identityViewModels = identityViewModels,
-                    enabled = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None,
+                    enabled = cardRoom && securityCard == null,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
@@ -835,8 +876,8 @@ fun AppNavHost(
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page ->
             when (page) {
-                AppsPage.Calls -> openCalls()
-                AppsPage.Contacts -> openContactBook()
+                AppsPage.Calls -> openContacts(ContactTab.CALLS)
+                AppsPage.Contacts -> openContacts(null)
                 else -> navController.openApp(page.appRoute)
             }
         },
@@ -954,25 +995,34 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenUrl -> uriHandler.openUrl(event.url)
 
-                is NotificationNavigationEvent.OpenConnectionRequest -> {
-                    val domain = event.odinId.lowercase()
-                    Logger.i(tag = "AppNavHost") { "OpenConnectionRequest received: $domain" }
+                is NotificationNavigationEvent.OpenContact -> {
+                    Logger.i(tag = "AppNavHost") { "OpenContact received: ${event.odinId}" }
                     // Cold-start safety: a tap can land while the host is
                     // still on Route.AppLoading, whose ChatList navigation pops (inclusive) —
                     // anything pushed before that would go with it. Gate on ChatList being in the
                     // stack (immediate when warm).
                     navController.awaitChatList()
-                    // Push the contact book first so back-press from the request lands on the
+                    // Push the contact book first so back-press from the contact lands on the
                     // contacts tab rather than dropping straight out to chat.
-                    openContactBook()
-                    navController.navigate(
-                        // Same synthetic key the contact book uses for an identity with no saved
-                        // contact record — a pending requester never has one.
-                        Route.ContactBookDetail(
-                            uniqueId = Md5.toGuidId(domain).toString(),
-                            odinId = domain,
-                        )
-                    )
+                    currentOpenContacts(null)
+                    navController.navigateToIdentity(event.odinId)
+                }
+
+                is NotificationNavigationEvent.OpenNewContacts -> {
+                    Logger.i(tag = "AppNavHost") { "OpenNewContacts received" }
+                    // First: a restored stack holds the chat list before sign-in is back, and loses it if that fails.
+                    val contactBook = snapshotFlow { currentContactBookViewModel }.filterNotNull().first()
+                    navController.awaitChatList()
+                    // An old search or an open circle would hide who the notification is about.
+                    contactBook.onAction(ContactBookUiAction.SearchChanged(""))
+                    contactBook.onAction(ContactBookUiAction.CircleMembersDismiss)
+                    currentOpenContacts(ContactTab.NEW)
+                }
+
+                is NotificationNavigationEvent.OpenSecurity -> {
+                    Logger.i(tag = "AppNavHost") { "OpenSecurity received: helpOthers=${event.helpOthers}" }
+                    navController.awaitChatList()
+                    currentOpenSecurityPlace(SecurityPlace.Security, event.helpOthers)
                 }
 
                 is NotificationNavigationEvent.OpenWebDropCompose -> {
@@ -1021,7 +1071,7 @@ fun AppNavHost(
                     navController.awaitChatList()
                     if (event.route == Route.Settings) {
                         // Settings isn't an app: a web #settings link opens it over the one the user is in, in place of an open pane.
-                        while (navController.currentBackStackEntry?.destination is FloatingWindow && navController.popBackStack()) { }
+                        navController.closePanes()
                         navController.navigate(Route.Settings) { launchSingleTop = true }
                     } else {
                         navController.openApp(event.route)
@@ -1102,6 +1152,7 @@ fun AppNavHost(
                                     selected = isSelected,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
+                                    emailNeedsAttention = securityHints.at(SecurityPlace.Email),
                                     showLocationBadge = locationAttention,
                                 )
                             },
@@ -1157,6 +1208,7 @@ fun AppNavHost(
                                     selected = !settingsOpen && selectedItem == topLevelRoute,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
+                                    emailNeedsAttention = securityHints.at(SecurityPlace.Email),
                                     showLocationBadge = locationAttention,
                                     onClick = { navController.openApp(topLevelRoute.route) })
                             }
@@ -1176,6 +1228,7 @@ fun AppNavHost(
                                 RailActionItem(
                                     icon = Icons.Outlined.Settings,
                                     contentDescription = stringResource(MR.string.settings),
+                                    needsAttention = securityHints.inSettings,
                                     onClick = {
                                         val page = AppsPage.of(selectedTab)
                                         when {
@@ -1396,6 +1449,7 @@ fun AppNavHost(
                                             ) { tabContent() }
                                         },
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = openContact,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
@@ -1472,6 +1526,7 @@ fun AppNavHost(
                                     AddContactScreen(
                                         viewModel = koinViewModel(),
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = openContact,
                                         identityOnly = route.identityOnly,
                                         onBack = { navController.popBackStack() },
                                         onOpenConversation = { conversationId ->
@@ -1628,8 +1683,9 @@ fun AppNavHost(
                                     )
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
-                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     // The list and the open conversation share this route, so one banner covers both
+                                    // Read here: a width the NavHost builder captures rebuilds the graph, and the back stack, on a resize.
+                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {
                                             SettingsPaneRequest.open(SettingsCategory.Account)
@@ -1651,7 +1707,7 @@ fun AppNavHost(
                                                     )
                                                 },
                                                 connectRequestSheet = { snackbar ->
-                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar)
+                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar, onOpenContact = openContact)
                                                 },
                                                 onNavigateBack = { navController.popBackStack() },
                                                 onNavigateToSettingsScreen = {
@@ -1673,16 +1729,7 @@ fun AppNavHost(
                                                 onNavigateToShareContact = { conversationId ->
                                                     navController.navigate(Route.ShareContact(conversationId))
                                                 },
-                                                onNavigateToContactInfo = {
-                                                    // 1:1 contact info is the full contact-detail screen
-                                                    // (keyed by the contact uniqueId = md5(odinId)).
-                                                    navController.navigate(
-                                                        Route.ContactBookDetail(
-                                                            uniqueId = Md5.toGuidId(it.lowercase()).toString(),
-                                                            odinId = it,
-                                                        )
-                                                    )
-                                                },
+                                                onNavigateToContactInfo = { navController.navigateToIdentity(it) },
                                                 onNavigateToConversationSettings = {
                                                     navController.navigate(Route.ConversationSettings(it))
                                                 },
@@ -1910,19 +1957,11 @@ fun AppNavHost(
 
                             paneDestination<Route.GroupSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
+                                    val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     GroupSettingsScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = LocalPaneClose.current,
-                                        onShowContactInfo = {
-                                            // 1:1 contact info is the full contact-detail screen
-                                            // (keyed by the contact uniqueId = md5(odinId)).
-                                            navController.navigate(
-                                                Route.ContactBookDetail(
-                                                    uniqueId = Md5.toGuidId(it.lowercase()).toString(),
-                                                    odinId = it,
-                                                )
-                                            )
-                                        },
+                                        onShowContactInfo = { navController.navigateToIdentity(it) },
                                         onAddMembers = {
                                             navController.navigate(Route.GroupAddMembers(it))
                                         },
@@ -1934,6 +1973,20 @@ fun AppNavHost(
                                         // so it needs no group-specific handling (#1157).
                                         onSeeAllMedia = { conversationId ->
                                             navController.navigate(Route.ConversationMedia(conversationId))
+                                        },
+                                        onOpenConnectRequest = {
+                                            connectRequestViewModel.onAction(ConnectRequestAction.OpenDialogWithRecipient(it))
+                                        },
+                                        connectRequestSheet = { snackbar ->
+                                            ConnectRequestBottomSheet(
+                                                connectRequestViewModel,
+                                                snackbar,
+                                                onOpenContact = openContact,
+                                                onNavigateToConversation = { conversationId ->
+                                                    navController.selectConversationOnChatList(conversationId)
+                                                    openChats()
+                                                },
+                                            )
                                         },
                                     )
                                 }
@@ -2004,6 +2057,9 @@ fun AppNavHost(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(
                                             onBack = LocalPaneClose.current,
+                                            onSecurity = {
+                                                navController.navigate(Route.SecuritySettings())
+                                            },
                                             onApps = {
                                                 navController.navigate(Route.AppsSettings)
                                             },
@@ -2766,6 +2822,16 @@ fun AppNavHost(
                                 }
                             }
 
+                            paneDestination<Route.SecuritySettings>(onDismiss = { navController.popBackStack() }) { entry ->
+                                if (isAuthenticated) {
+                                    SecurityScreen(
+                                        viewModel = koinViewModel(),
+                                        onBackClick = { navController.popBackStack() },
+                                        helpOthers = entry.toRoute<Route.SecuritySettings>().helpOthers,
+                                    )
+                                }
+                            }
+
                             paneDestination<Route.AccountSettings>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     AccountSettingsScreen(
@@ -2774,6 +2840,16 @@ fun AppNavHost(
                                         settingsViewModel = koinViewModel(
                                             viewModelStoreOwner = rememberSettingsOwner(navController, entry),
                                         ),
+                                        onOpenDomain = { navController.navigate(Route.YourDomain) },
+                                        onBackClick = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            paneDestination<Route.YourDomain>(onDismiss = { navController.popBackStack() }) {
+                                if (isAuthenticated) {
+                                    YourDomainScreen(
+                                        viewModel = koinViewModel(),
                                         onBackClick = { navController.popBackStack() },
                                     )
                                 }
@@ -2801,7 +2877,7 @@ fun AppNavHost(
 private fun NavHostController.navigateToIdentity(odinId: String) {
     navigate(
         Route.ContactBookDetail(
-            uniqueId = Md5.toGuidId(odinId.lowercase()).toString(),
+            uniqueId = contactUniqueId(odinId),
             odinId = odinId,
         )
     )
@@ -3080,6 +3156,7 @@ internal fun RailItem(
     showEmailBadge: Boolean,
     showLocationBadge: Boolean,
     onClick: () -> Unit,
+    emailNeedsAttention: Boolean = false,
 ) {
     val indicatorColor by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -3098,6 +3175,7 @@ internal fun RailItem(
                 showCallsBadge = showCallsBadge,
                 showEmailBadge = showEmailBadge,
                 showLocationBadge = showLocationBadge,
+                emailNeedsAttention = emailNeedsAttention,
                 size = RailIconSize,
                 tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3112,6 +3190,7 @@ internal fun RailItem(
 private fun RailActionItem(
     icon: ImageVector,
     contentDescription: String,
+    needsAttention: Boolean = false,
     onClick: () -> Unit,
 ) = HoverTooltip(contentDescription) {
     Box(
@@ -3119,12 +3198,14 @@ private fun RailActionItem(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(RailIconSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        BadgedBox(badge = { if (needsAttention) AttentionMark(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), size = 14.dp) }) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(RailIconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -3135,6 +3216,7 @@ internal fun TopLevelNavIcon(
     showCallsBadge: Boolean = false,
     showEmailBadge: Boolean = false,
     showLocationBadge: Boolean = false,
+    emailNeedsAttention: Boolean = false,
     size: Dp = 24.dp,
     tint: Color = LocalContentColor.current,
 ) {
@@ -3149,7 +3231,7 @@ internal fun TopLevelNavIcon(
     val badged = (topLevelRoute is TopLevelRoute.ContactBook && showCallsBadge) ||
         // Count-less: the dot says "there is mail", and the number itself lives on
         // the Email setup screen where there is room to say what it means.
-        (topLevelRoute is TopLevelRoute.Email && showEmailBadge) ||
+        (topLevelRoute is TopLevelRoute.Email && (showEmailBadge || emailNeedsAttention)) ||
         // A person I can locate has gone quiet for over 2 days (EmergencyContactService.hasStale).
         (topLevelRoute is TopLevelRoute.Location && showLocationBadge)
 
@@ -3157,7 +3239,7 @@ internal fun TopLevelNavIcon(
         val badgeDescription = when (topLevelRoute) {
             is TopLevelRoute.Location -> stringResource(MR.string.location_attention_cd)
             is TopLevelRoute.ContactBook -> stringResource(MR.string.calls_missed_badge_cd)
-            else -> null
+            is TopLevelRoute.Email -> if (emailNeedsAttention) stringResource(MR.string.needs_attention) else null
         }
         BadgedBox(
             badge = {
