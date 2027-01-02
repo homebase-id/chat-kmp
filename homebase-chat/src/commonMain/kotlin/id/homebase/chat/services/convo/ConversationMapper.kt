@@ -231,6 +231,7 @@ class ConversationMapper(
                     exitedAt = exitedAt,
                     awaySince = if (conversationState == ConversationState.Archived) conversationFile.awaySince() else null,
                     fileUpdated = metadata.updated.toInstant(),
+                    isStandIn = conversationFile.isStandIn(),
                     fileCreated = metadata.created.toInstant(),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {

@@ -224,6 +224,14 @@ class ConversationReloadMergeTest {
     }
 
     @Test
+    fun anOlderFileReadByAReloadNeverReplacesTheRow() {
+        val now = enrichedInMemory().copy(fileUpdated = Instant.fromEpochMilliseconds(20), isPinned = true, draft = "typed")
+        val older = diskBasic().copy(fileUpdated = Instant.fromEpochMilliseconds(10))
+        assertEquals(now, mergeReloadedConversationRow(older, now))
+        assertFalse(mergeReloadedConversationRow(older.copy(fileUpdated = Instant.fromEpochMilliseconds(21)), now).isPinned)
+    }
+
+    @Test
     fun aRowPutAwayOrBackAgainStaysOverAnOlderFile() {
         fun at(ms: Long, state: ConversationState) = diskBasic(state = state).copy(fileUpdated = Instant.fromEpochMilliseconds(ms))
         val away = listOf(ConversationState.Deleted, ConversationState.Archived)
@@ -233,7 +241,7 @@ class ConversationReloadMergeTest {
             }.map { it.conversationState }.toSet()
             assertEquals(setOf(now), statesWith(at(10, before)))
             assertEquals(setOf(before), statesWith(at(21, before)))
-            assertEquals(setOf(before), statesWith(at(0, before)), "a stand-in")
+            assertEquals(setOf(before), statesWith(at(10, before).copy(isStandIn = true)), "a stand-in")
         }
     }
 }

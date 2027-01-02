@@ -23,6 +23,12 @@ internal fun logCounted(was: ConversationUiModel, now: ConversationUiModel, trig
 internal fun ConversationUiModel.isAsCounted(was: ConversationUiModel?): Boolean =
     lastRead == was?.lastRead && latestMessageTimestamp == was.latestMessageTimestamp && unreadCount == was.unreadCount
 
-/** [now] with the unread number [counted] on it as it [was]; one read or written to since keeps its own. */
-internal fun withCounted(was: ConversationUiModel, now: ConversationUiModel, counted: ConversationUiModel): ConversationUiModel =
-    if (now.isAsCounted(was)) now.copy(unreadCount = counted.unreadCount, unreadMentionCount = counted.unreadMentionCount) else now
+/** [now] with the unread number [counted] on it as it [was]. One that only got a message since takes the larger, one read or counted since keeps its own. */
+internal fun withCounted(was: ConversationUiModel, now: ConversationUiModel, counted: ConversationUiModel): ConversationUiModel = when {
+    now.isAsCounted(was) -> now.copy(unreadCount = counted.unreadCount, unreadMentionCount = counted.unreadMentionCount)
+    now.lastRead == was.lastRead && now.latestMessageTimestamp > was.latestMessageTimestamp -> now.copy(
+        unreadCount = maxOf(now.unreadCount, counted.unreadCount),
+        unreadMentionCount = maxOf(now.unreadMentionCount, counted.unreadMentionCount),
+    )
+    else -> now
+}

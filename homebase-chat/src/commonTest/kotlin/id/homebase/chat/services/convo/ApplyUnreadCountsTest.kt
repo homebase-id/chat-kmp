@@ -18,16 +18,25 @@ class ApplyUnreadCountsTest {
         withCounted(was, now, counted = was.withUnreadCounts(count, mentions))
 
     @Test
-    fun whatItCountsFromChangedDuringTheCount_keepsItsOwn() {
+    fun readOrCountedDuringTheCount_keepsItsOwn() {
         val was = group(unreadCount = 1)
         for (now in listOf(
             was.copy(lastRead = Instant.fromEpochMilliseconds(2_000L), unreadCount = 0),
-            was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 2),
+            was.copy(lastRead = Instant.fromEpochMilliseconds(2_000L), latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L)),
             was.copy(unreadCount = 2),
         )) {
             assertEquals(now, counted(was, now, count = 7, mentions = 1))
             assertFalse(now.isAsCounted(was))
         }
+    }
+
+    @Test
+    fun gotAMessageDuringTheCount_takesTheLarger() {
+        val was = group(unreadCount = 1)
+        val now = was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 2, unreadMentionCount = 1)
+        assertEquals(now.copy(unreadCount = 7), counted(was, now, count = 7, mentions = 0))
+        assertEquals(now.copy(unreadMentionCount = 2), counted(was, now.copy(unreadMentionCount = 2), count = 1, mentions = 1))
+        assertFalse(now.isAsCounted(was))
     }
 
     @Test

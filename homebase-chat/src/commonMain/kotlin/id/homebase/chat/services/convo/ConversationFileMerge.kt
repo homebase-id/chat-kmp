@@ -10,15 +10,9 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel): Convers
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
-/**
- * [file] was read before the chat was archived or deleted, or before it was back, and must not undo that. A stand-in, which
- * this device wrote for a file that is missing or broken, says it was changed at 0 and is no older one.
- */
-private fun ConversationUiModel.wasPutAwayOrBackSince(file: ConversationUiModel): Boolean {
-    val away = listOf(ConversationState.Archived, ConversationState.Deleted)
-    val isStandIn = file.fileUpdated.toEpochMilliseconds() == 0L
-    return !isStandIn && fileUpdated > file.fileUpdated && (conversationState in away || file.conversationState in away)
-}
+/** The row is of a later file than [file]. A stand-in says it was changed near 0, so its time compares only with another's. */
+private fun ConversationUiModel.isNewerThan(file: ConversationUiModel): Boolean =
+    isStandIn == file.isStandIn && fileUpdated > file.fileUpdated
 
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
@@ -39,7 +33,9 @@ internal fun mergeConversationFileUpdate(
     incoming: ConversationUiModel,
 ): ConversationUiModel {
     val file = incoming.keepingLeft(existing)
-    if (existing.wasPutAwayOrBackSince(file)) return existing
+    // Read before the chat was archived or deleted, or before it was back, and must not undo that.
+    val away = listOf(ConversationState.Archived, ConversationState.Deleted)
+    if (existing.isNewerThan(file) && (existing.conversationState in away || file.conversationState in away)) return existing
 
     // Carries the conversation file's localAppData.lastReadTime forward — a peer
     // device's mark-as-read (or our own pushed advance echoing back) advances it
@@ -74,6 +70,7 @@ internal fun mergeConversationFileUpdate(
         exitedAt = file.exitedAt,
         awaySince = incoming.awaySince,
         fileUpdated = incoming.fileUpdated,
+        isStandIn = incoming.isStandIn,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
         previewDue = existing.previewDue || incoming.previewDue,
@@ -91,7 +88,7 @@ internal fun mergeReloadedConversationRow(
     prior: ConversationUiModel,
 ): ConversationUiModel {
     val file = disk.keepingLeft(prior)
-    if (prior.wasPutAwayOrBackSince(file)) return prior
+    if (prior.isNewerThan(file)) return prior
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
     val withLocalState = file.copy(

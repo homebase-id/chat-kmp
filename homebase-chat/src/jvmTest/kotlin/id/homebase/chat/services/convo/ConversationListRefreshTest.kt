@@ -3,12 +3,15 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.LogWriter
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -118,6 +121,68 @@ class ConversationListRefreshTest {
         hasFiles(conversationFile(chat, base), hello(chat, at = base + 1), hello(chat, at = base + 2))
         stream.loadConversation(chat)
         awaitList { it.row(chat)?.unreadCount == 2 }
+    }
+
+    @Test
+    fun aChatPinnedWhileTheChatsAreReadStaysPinned() = whileTheListIsRefreshed(
+        before = { hasFiles(conversationFile(it, base)) },
+        meanwhile = { arrives(conversationFile(it, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag))) },
+        right = { it!!.isPinned },
+    )
+
+    @Test
+    fun aFileThatIsPutBackStaysBackAfterALoad() = conversationList(me) {
+        val chat = Uuid.random()
+        arrives(conversationFile(chat, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag)))
+        awaitList { it.row(chat)?.isPinned == true }
+        fixture.removeConversationFile(chat)
+        arrives(conversationFile(chat, base))
+        awaitList { it.row(chat)?.isPinned == false }
+        loads()
+        assertEquals(false, row(chat)?.isPinned)
+    }
+
+    @Test
+    fun aStandInWrittenToBeforeTheListHasItIsShown() = conversationList(me) {
+        val chat = XorIdUtil.getNewXorId(me.domainName, alice.domainName)
+        arrives(conversationFile(chat, base, localTags = listOf(ChatProtocol.ConversationArchivedTag)))
+        awaitList { it.row(chat)?.conversationState == ConversationState.Archived }
+        fixture.removeConversationFile(chat)
+        fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, chat, listOf(me, alice), isGroup = false)
+        service.updateLocalDraft(chat, "typed")
+        takesInWhatCame()
+        assertEquals(ConversationState.Active to "typed", row(chat)?.let { it.conversationState to it.draft })
+    }
+
+    @Test
+    fun aBusyChatAtAStartNeverShowsLessThanWasCounted() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base), *Array(3) { hello(chat, at = base + 1 + it) })
+        stream.loadConversation(chat)
+        for ((i, trigger) in listOf("ColdLoad", "RecountRaced").withIndex()) {
+            isHeardWhileCounting(hello(chat, at = base + 10 + i)) { stream.enrichAllConversationsWithUnreadCounts(trigger) }
+            assertTrue(row(chat)!!.unreadCount >= 3, "${row(chat)?.unreadCount} at $trigger")
+        }
+        awaitList { it.row(chat)?.unreadCount == 5 }
+    }
+
+    @Test
+    fun aSyncThatWasCutOffAfterItWroteIsCounted() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        loads()
+        hasFiles(hello(chat, at = base + 1))
+        stopped(BackendEvent.DriveResult.Aborted("Sync failed", FailureKind.Network), files = 1)
+        awaitList { it.row(chat)?.unreadCount == 1 }
+    }
+
+    @Test
+    fun aSyncThatWroteNothingIsNotCounted() = conversationList(me) {
+        loads()
+        assertEquals(0, logged {
+            stopped(BackendEvent.DriveResult.Completed, files = 0)
+            delay(1_500)
+        }.counts())
     }
 
     /** As a draft that is saved does, which read the file before our server took the deletion. */
