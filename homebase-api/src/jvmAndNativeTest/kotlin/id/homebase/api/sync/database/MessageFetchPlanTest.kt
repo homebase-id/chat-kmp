@@ -3,6 +3,7 @@ package id.homebase.api.sync.database
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -78,6 +79,23 @@ class MessageFetchPlanTest {
             driver, "SELECT jsonHeader FROM DriveMainIndex WHERE identityId = x'00' AND +driveId = x'01' AND fileType IN (8890, 8891)",
         )
         assertTrue(plan.contains("idx_unread_cover"), "was:\n$plan")
+    }
+
+    /** selectFirstActiveMessageSentAt, which every page of a chat runs: no step over a deleted message, and no sort. */
+    @Test
+    fun theFirstActiveMessage_isOneSeek() {
+        val driver = createRawInMemoryDriver()
+        OdinDatabase.Schema.create(driver)
+        seedMessages(driver)
+        val plan = explainPlan(
+            driver,
+            "SELECT userDate FROM DriveMainIndex WHERE identityId = x'00' AND driveId = x'01' AND fileSystemType = 0 AND groupId = x'3b' " +
+                "AND fileType = 7878 AND fileState = 1 AND archivalStatus != 2 ORDER BY userDate LIMIT 1",
+        )
+        assertEquals(
+            "SEARCH DriveMainIndex USING INDEX Idx3DriveMainIndex (identityId=? AND driveId=? AND fileSystemType=? AND fileState=? AND groupId=? AND fileType=?)",
+            plan.trim(),
+        )
     }
 
     /**

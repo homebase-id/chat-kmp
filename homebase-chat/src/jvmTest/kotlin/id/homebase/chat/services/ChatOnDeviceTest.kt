@@ -3,6 +3,8 @@
 package id.homebase.chat.services
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -10,6 +12,7 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.DriveSyncPolicy
@@ -29,6 +32,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /** A chat with a message every other day on a fake server, and a real [ChatMessageStream] on a device that has some of them. */
@@ -44,6 +48,7 @@ internal abstract class ChatOnDeviceTest {
 
     /** Answers as odin-core's QueryBatchAsync does, for one chat: by when its messages were sent, or changed for a sync. */
     protected inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * STEP }) {
+        val deleted = mutableSetOf<Sent>()
         val messages = MutableList(count) { Sent(row = it + 1L, at = at(it)) }
         // Requests come in from more than one thread, also while a test looks at them.
         val asked = CopyOnWriteArrayList<QueryBatchRequest>()
@@ -55,7 +60,7 @@ internal abstract class ChatOnDeviceTest {
         var beforeAnswering: suspend (nth: Int) -> Unit = {}
         /** Runs in the middle of a sync: the list of chats is here, the messages aren't. */
         var whileTheNewestAreAsked: suspend () -> Unit = {}
-        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived) }
+        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived, fileState = if (it in deleted) "deleted" else "active") }
 
         /** Asked for by its id. */
         val lookups = CopyOnWriteArrayList<Uuid>()
@@ -69,7 +74,7 @@ internal abstract class ChatOnDeviceTest {
             lookups += id
             holdLookup?.await()
             if (offline) return respond("", failsWith)
-            val found = messages.find { it.id == id }?.let { answers(it) } ?: elsewhere[id]
+            val found = messages.find { it.id == id && it !in deleted }?.let { answers(it) } ?: elsewhere[id]
             return if (found != null) respond(found, HttpStatusCode.OK)
             else respond("""{"status":404,"title":"Not Found"}""", HttpStatusCode.NotFound, if (isBehindAProxy) headersOf() else headersOf("X-Odin-Version", "1"))
         }
@@ -100,6 +105,7 @@ internal abstract class ChatOnDeviceTest {
             fun Sent.asCursor() = TimeRowCursor(UnixTimeUtc(if (bySent) at else arrived), row)
             val found = messages
                 .filter { request.queryParams.fileType?.contains(ChatProtocol.MessageFileType) != false && request.queryParams.dataType == null }
+                .filter { sent -> request.queryParams.fileState?.contains(if (sent in deleted) FileState.Deleted else FileState.Active) != false }
                 .filter { sent -> cursor.paging?.let { sent.asCursor() < it } != false && cursor.stop?.let { sent.asCursor() > it } != false }
                 .sortedWith(compareByDescending<Sent> { it.asCursor().time }.thenByDescending { it.row })
             val answered = found.take(options.maxRecords)
@@ -139,7 +145,13 @@ internal abstract class ChatOnDeviceTest {
 
         suspend fun restarted() = Device(server, ChatMessageStreamTestFixture.build(scope, httpClient = server.client, inner = database), database, scope)
 
-        fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(window.messages.map { it.sqlUserDate.toEpochMilliseconds() }))
+        init {
+            app.screen
+        }
+
+        suspend fun shown() = app.onScreen().shown
+
+        suspend fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(shown().map { it.sqlUserDate.toEpochMilliseconds() }))
     }
 
     protected fun onDevice(server: Server, check: suspend TestScope.(Device) -> Unit) = runTest {
@@ -189,6 +201,16 @@ internal abstract class ChatOnDeviceTest {
         manager.syncAll()
         if (bringsAny) refreshed.await()
         device.server.asked.removeAll { it.resultOptionsRequest.sorting != QueryBatchSortField.UserDate }
+    }
+
+    /** [files] pushed live to [device], and taken in by the chat that is open. */
+    protected suspend fun TestScope.comesLive(device: Device, files: List<HomebaseFile>, surfacing: Int = files.size) {
+        files.forEach { device.app.commit(it) }
+        val surfaced = CompletableDeferred<Unit>()
+        device.app.onSurfaced = { if (it.size == surfacing) surfaced.complete(Unit) }
+        runCurrent()
+        device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
+        surfaced.await()
     }
 
     /** What an app asked for or synced before this was in an earlier millisecond than what comes after it. */

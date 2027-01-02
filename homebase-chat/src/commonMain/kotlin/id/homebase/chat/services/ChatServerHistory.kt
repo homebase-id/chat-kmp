@@ -2,11 +2,13 @@ package id.homebase.chat.services
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -80,17 +82,47 @@ class ChatServerHistory(
         val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
         val from = askFrom(conversationId, oldestSentAfter)
         if (from != null && from <= to) return@oneLoadAtATime false
-        var reached = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
-        while (reached > to) reached = fetch(conversationId, reached, JUMP_PAGE_SIZE, to)
+        fill(conversationId, from, to)
         true
     }
 
-    /** The messages before [from], newest first: at most [count], and none from before [to]. Returns how far down they reach. */
+    private suspend fun fill(conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor): TimeRowCursor {
+        var reached = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
+        while (reached > to) reached = fetch(conversationId, reached, JUMP_PAGE_SIZE, to)
+        return reached
+    }
+
+    /** The messages before [from], newest first: at most [count], and none from before [to]. Returns how far down the chat is filled. */
     private suspend fun fetch(conversationId: Uuid, from: TimeRowCursor?, count: Int, to: TimeRowCursor? = null): TimeRowCursor {
         val creds = credentialsManager.requireActiveCredentials()
-        val request = QueryBatchRequest(
+        val askedAt = UnixTimeUtc.now()
+        val response = ask(conversationId, from, count, to)
+        val reached = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
+        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached, askedAt)
+        Logger.i(tag = "ChatPaging") {
+            "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
+        }
+        // Most likely the whole chat was deleted, and then page after page would bring nothing that shows.
+        if (to != null || !response.hasMoreRows || response.searchResults.lastOrNull()?.isSoftDeleted() != true) return reached
+        val older = ask(conversationId, reached, count = 1, onlyActive = true).searchResults.firstOrNull()
+        if (older != null) return fill(conversationId, reached, TimeRowCursor.startOf(UnixTimeUtc(older.sqlUserDateMs())))
+        dbm.withWriteTransaction { ChatFilledFrom.moveDown(it, conversationId, reached, CHAT_START, askedAt) }
+        return CHAT_START
+    }
+
+    private suspend fun ask(
+        conversationId: Uuid,
+        from: TimeRowCursor?,
+        count: Int,
+        to: TimeRowCursor? = null,
+        onlyActive: Boolean = false,
+    ) = driveQueryProvider.queryBatch(
+        chatDrive,
+        QueryBatchRequest(
             queryParams = FileQueryParams(
                 fileType = listOf(ChatProtocol.MessageFileType),
+                fileState = listOf(FileState.Active).takeIf { onlyActive },
+                archivalStatus = listOf(ArchivalStatus.None.value, ArchivalStatus.Archived.value).takeIf { onlyActive },
                 groupId = listOf(conversationId),
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(
@@ -101,16 +133,8 @@ class ChatServerHistory(
                 ordering = QueryBatchSortOrder.NewestFirst,
                 sorting = QueryBatchSortField.UserDate,
             ),
-        )
-        val askedAt = UnixTimeUtc.now()
-        val response = driveQueryProvider.queryBatch(chatDrive, request)
-        val reached = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
-        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached, askedAt)
-        Logger.i(tag = "ChatPaging") {
-            "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
-        }
-        return reached
-    }
+        ),
+    )
 
     // Leaving the screen can't come in between: a page that's saved isn't fetched again.
     private suspend fun savePage(
