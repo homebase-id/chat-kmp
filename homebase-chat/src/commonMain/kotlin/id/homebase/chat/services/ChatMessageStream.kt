@@ -742,10 +742,9 @@ class ChatMessageStream(
                         lookForOlder(conversationId, window, filledFrom, readTo = result.cursor)
                     }
                     paginatedState.setFilledFrom(conversationId, filledFrom)
-                    // Hidden and not read again: they would show with their text once an older message moves the start. Of [window]
-                    // only, as the start is read after it: what came since isn't before that.
+                    // Hidden, until an older message moves the start. Only what was there before this read of it: no new one is lost.
                     val showsFrom = showsFrom(conversationId, filledFrom = null)
-                    paginatedState.removeByFileId(conversationId, window.messages.filter { it.isBefore(showsFrom) }.mapTo(HashSet()) { it.fileId })
+                    paginatedState.remove(conversationId, window.messages.filter { it.isBefore(showsFrom) })
                     paginatedState.upsert(conversationId, result.records)
                     // Auto-pin here too, not only on live BatchReceived: an own-send
                     // confirmed while the WS was down (offline / backgrounded) syncs in via
@@ -791,7 +790,7 @@ class ChatMessageStream(
             val window = paginatedState.getWindow(conversationId) ?: return@forEach
             // Scrolling down, or going to the newest, reads what is new.
             if (window.hasNewerMessages) return@forEach
-            paginatedState.removeByFileId(conversationId, msgs.filter { it.leavesNoTrace }.mapTo(HashSet()) { it.fileId })
+            paginatedState.remove(conversationId, msgs.filter { it.leavesNoTrace })
             paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace || window.leavesOut(it) })
         }
 

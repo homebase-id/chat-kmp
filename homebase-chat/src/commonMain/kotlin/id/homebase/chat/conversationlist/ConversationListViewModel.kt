@@ -2376,11 +2376,11 @@ class ConversationListViewModel(
         sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, cause))
     }
 
-    /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */
+    /** In the window but never rendered (past the exit cutoff, a moment left out, or from before the chat starts), so no window satisfies the jump. */
     private fun reportJumpTargetExcluded(conversationId: Uuid, messageId: Uuid) {
         Logger.w(tag = TAG) {
             "jump-to-message target excluded id=$conversationId message=$messageId — " +
-                "past exitedAt or a moment left out of the list"
+                "past exitedAt, a moment left out of the list, or from before the chat starts"
         }
         val afterExit = chatMessageStream.messageInWindow(conversationId, messageId)
             ?.isHiddenByExit(exitedAtFor(conversationId)) == true
