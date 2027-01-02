@@ -34,6 +34,15 @@ class ConversationInitialLoadGateTest {
         ),
     )
 
+    /** As the list does it: what a load read is in it, and then the gate hears that it is. */
+    private fun InitialLoadGate.loaded(items: List<ConversationUiModel>, wasReady: Boolean, roundsRead: Int = roundsWithRows) =
+        loaded(ConversationsData(dataReady = wasReady, items = items), roundsRead).also { loadDone(roundsRead) }
+
+    private fun InitialLoadGate.retry(current: ConversationsData): ConversationsData {
+        retry()
+        return retrying(current)
+    }
+
     @Test
     fun emptyDbBeforeSync_isNotReady() {
         val gate = InitialLoadGate()
@@ -314,5 +323,28 @@ class ConversationInitialLoadGateTest {
         gate.syncRoundFinished(completed = false)
         gate.syncRoundFinished(completed = true)
         assertFalse(gate.loaded(emptyList(), wasReady = false).initialSyncFailed)
+    }
+
+    @Test
+    fun itIsNotReadyWhileTheRowsAreStillOnTheirWayIntoTheList() {
+        val gate = InitialLoadGate()
+        gate.syncRoundFinished(completed = true)
+        val shown = ConversationsData(dataReady = false)
+        gate.loaded(shown.copy(items = listOf(row)), gate.roundsWithRows)
+        assertFalse(gate.settle(shown).dataReady, "no chats, though there are")
+    }
+
+    @Test
+    fun aSyncThatCompletesWhileTryAgainIsTakenInCounts() {
+        val gate = InitialLoadGate()
+        gate.syncRoundFinished(completed = false)
+        val failed = gate.settle(gate.loaded(emptyList(), wasReady = false))
+        gate.retry()
+        gate.retrying(failed)
+        gate.syncRoundFinished(completed = true)
+        // The step was overtaken and runs again.
+        val retrying = gate.retrying(failed)
+        assertFalse(retrying.dataReady)
+        assertTrue(gate.loaded(emptyList(), wasReady = retrying.dataReady).dataReady)
     }
 }

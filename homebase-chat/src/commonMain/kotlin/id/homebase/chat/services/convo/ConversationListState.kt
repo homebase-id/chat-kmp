@@ -31,6 +31,32 @@ internal class ConversationListState {
         return change
     }
 
+    /**
+     * Puts the rows [read] returns, by id, in the list: every one it was given that still exists, and the new ones. They are
+     * only as new as the moment the read began, so one that is there is [merge]d, given as it then was, as it is and as read;
+     * one added since, or changed by its file, stays though it wasn't found, and one taken out since stays away.
+     */
+    suspend fun refresh(
+        read: suspend (Map<Uuid, ConversationUiModel>) -> Map<Uuid, ConversationUiModel>,
+        finish: (ConversationsData) -> ConversationsData,
+        merge: (was: ConversationUiModel, now: ConversationUiModel, read: ConversationUiModel) -> ConversationUiModel,
+    ): Change {
+        val known = now.items.associateBy { it.id }
+        val found = read(known)
+        return change { list ->
+            val here = list.items.associateBy { it.id }
+            finish(list.copy(items = (here.keys + found.keys).mapNotNull { id ->
+                val row = here[id]
+                val new = found[id]
+                when {
+                    row == null -> new.takeUnless { id in known }
+                    new == null -> row.takeUnless { known[id]?.let(it::hasFileOf) == true }
+                    else -> merge(known[id] ?: row, row, new)
+                }
+            }))
+        }
+    }
+
     /** Changes nothing when the row isn't there. */
     fun changeRow(id: Uuid, step: (ConversationUiModel) -> ConversationUiModel): Change = change { it.withChangedRow(id, step) }
 
@@ -67,7 +93,7 @@ internal class ConversationListState {
 }
 
 /** [row] is of a chat being deleted, and doesn't say that it is deleted by now. */
-internal fun ConversationsData.keepsOut(row: ConversationUiModel): Boolean =
+private fun ConversationsData.keepsOut(row: ConversationUiModel): Boolean =
     row.id in beingDeleted && row.conversationState != ConversationState.Deleted
 
 internal fun ConversationsData.row(id: Uuid): ConversationUiModel? = items.firstOrNull { it.id == id }
