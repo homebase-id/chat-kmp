@@ -84,11 +84,14 @@ WHERE identityId = ?
   AND userDate = ?
 LIMIT 1;
 
--- selectAllConversationPlusLastMessage's pick for one conversation, leaving out soft-deleted messages.
+-- selectAllConversationPlusLastMessage's pick for one conversation, leaving out soft-deleted messages. With driveId and
+-- fileSystemType Idx3DriveMainIndex serves it: in a deleted conversation it doesn't read the deleted ones one by one.
 selectLastActiveMessage:
 SELECT jsonHeader, userDate
 FROM DriveMainIndex
 WHERE identityId = ?
+  AND driveId = ?
+  AND fileSystemType = 0
   AND groupId = ?
   AND fileType = 7878
   AND dataType NOT IN (202, 220, 221)

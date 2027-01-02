@@ -241,11 +241,13 @@ class ConversationReloadMergeTest {
     }
 
     @Test
-    fun aDeletedRowStaysOverAnOlderFile() {
+    fun aRowPutAwayOrBackAgainStaysOverAnOlderFile() {
         fun at(ms: Long, state: ConversationState) = diskBasic(state = state).copy(fileUpdated = Instant.fromEpochMilliseconds(ms))
-        val deleted = at(20, ConversationState.Deleted)
-        fun afterReloadWith(disk: ConversationUiModel) = reloadedRows(listOf(deleted), listOf(disk)).items.single().conversationState
-        assertEquals(ConversationState.Deleted, afterReloadWith(at(10, ConversationState.Active)))
-        assertEquals(ConversationState.Active, afterReloadWith(at(21, ConversationState.Active)))
+        val away = listOf(ConversationState.Deleted, ConversationState.Archived)
+        for ((now, before) in away.flatMap { listOf(it to ConversationState.Active, ConversationState.Active to it) }) {
+            fun afterReloadWith(disk: ConversationUiModel) = reloadedRows(listOf(at(20, now)), listOf(disk)).items.single().conversationState
+            assertEquals(now, afterReloadWith(at(10, before)))
+            assertEquals(before, afterReloadWith(at(21, before)))
+        }
     }
 }

@@ -74,7 +74,7 @@ import kotlin.uuid.Uuid
  * @return                       the new list, or null if the message
  *                               doesn't trigger a change.
  */
-/** A status message, an agent-card action reply or a moment: none is the row's last message, bumps unread, nor unarchives. */
+/** A status message, an agent-card action reply or a moment: none is the row's last message, bumps unread, nor brings a conversation back. */
 internal val MessageUiModel.leavesConversationRow: Boolean
     get() = isStatusMessage ||
         dataType == ChatProtocol.ChatAgentUiActionMessageDataType || dataType == ChatProtocol.ChatMomentMessageDataType

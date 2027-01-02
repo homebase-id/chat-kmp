@@ -44,6 +44,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import id.homebase.chat.services.convo.ConversationAppDataJson
 import id.homebase.chat.services.convo.ConversationLocalAppDataJson
 import id.homebase.chat.services.convo.conversationLocalAppData
+import id.homebase.chat.services.convo.deletedSince
 import id.homebase.chat.services.convo.isDeletedWithTexts
 import id.homebase.chat.services.convo.withDraftLww
 import kotlin.uuid.Uuid
@@ -1004,7 +1005,10 @@ class OptimisticWriter(
         }
 
         if (!onlyIf(existingFile)) return null
-        val updatedLocalAppData = mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
+        // The write moves the file's time, which a deleted one's deletion is known by.
+        val localAppData = (existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
+            .copy(deletedAt = if (existingFile.isSoftDeleted()) existingFile.deletedSince() else null)
+        val updatedLocalAppData = mutate(localAppData)
         val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
             // The preview gives way to a long draft: too much would keep the read time from being saved too.
             if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it

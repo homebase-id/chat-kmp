@@ -182,6 +182,7 @@ class ConversationService(
     // The outbox check and the delete+enqueue in a rebuild must not interleave with another rebuild.
     private val rebuildMutex = Mutex()
     private val momentsSeenMutex = Mutex()
+    private val bringBackMutex = Mutex()
     private val momentsSeenPushFailed = mutableSetOf<Uuid>()
     private var lastPersistedDraft: Pair<Uuid, String?>? = null
     // ponytail: 2000 codepoints keeps the header comfortably under the 7 KB cap
@@ -1867,16 +1868,42 @@ class ConversationService(
         optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at, dependencyUniqueId)
     }
 
-    suspend fun unarchiveConversation(conversationId: Uuid) {
+    suspend fun unarchiveConversation(conversationId: Uuid, dependencyUniqueId: Uuid? = null) {
         // ---- DEBUG instrumentation ----
         val audit = MethodAudit("unarchiveConversation")
         audit.start("conversationId=$conversationId")
         try {
-            val tagWrite = updateConversationTags(conversationId) { it - ChatProtocol.ConversationArchivedTag }
+            val tagWrite = updateConversationTags(conversationId, dependencyUniqueId) { it - ChatProtocol.ConversationArchivedTag }
             stampArchivedAt(conversationId, null, dependencyUniqueId = tagWrite)
             audit.finish()
         } catch (e: Throwable) { audit.threw("execution", e); audit.finish("threw"); throw e }
         // ---- end DEBUG ----
+    }
+
+    /**
+     * For a message of [person] that [bringsBack] it. Only our own server is told. Asked again, or behind another device,
+     * it finds the file neither archived nor deleted and does nothing.
+     */
+    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?, awaySince: Instant?): Unit = bringBackMutex.withLock {
+        val file = getConversationHomebaseFile(conversationId) ?: return
+        val isArchived = ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()
+        // Archived or deleted anew since the message was looked at, which then says nothing of it.
+        if (!(isArchived || file.isSoftDeleted()) || file.awaySince() != awaySince) return
+        Logger.i("bringBackConversation: bringing $conversationId back, for a message from $person")
+        if (file.isSoftDeleted()) {
+            // First: a chat that is active again would keep them.
+            optimisticWriter.clearDeletedConversationTexts(chatDrive, conversationId)
+            updateConversationInternal(
+                conversationId = conversationId,
+                title = "",
+                participants = listOfNotNull(person, credentialsManager.requireActiveDomain()),
+                archivalStatus = ArchivalStatus.None,
+                distribute = false,
+                applyOptimisticContentLocally = true,
+            )
+        }
+        // Behind the write above: our server's answer replaces the file here, which must be active there by then.
+        if (isArchived) unarchiveConversation(conversationId, dependencyUniqueId = conversationId)
     }
 
     suspend fun pinConversation(conversationId: Uuid) {
