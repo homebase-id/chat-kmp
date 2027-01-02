@@ -7,6 +7,7 @@ import id.homebase.chat.data.chatMessage
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -22,19 +23,32 @@ class BringsBackTest {
     private fun message(atMs: Long = 2_000, from: OdinId? = alice, conversationId: Uuid = oneOnOne, isDeleted: Boolean = false) =
         chatMessage(from, sentAtMs = atMs, conversationId = conversationId, isDeleted = isDeleted)
 
-    private fun archived(message: MessageUiModel = message(), since: Instant? = this.since, live: Boolean = false) =
-        bringsBack(ConversationState.Archived, since, message, me, isHeardLive = live)
+    /** The rule's answer, which is the same heard live and not. */
+    private fun comesBack(state: ConversationState, message: MessageUiModel): Boolean {
+        val (live, later) = listOf(true, false).map { bringsBack(state, since, message, me, isHeardLive = it) }
+        assertEquals(live, later, "heard live, and not")
+        return live
+    }
 
-    private fun deleted(message: MessageUiModel = message(), live: Boolean) =
-        bringsBack(ConversationState.Deleted, since, message, me, isHeardLive = live)
+    private fun archived(message: MessageUiModel = message()) = comesBack(ConversationState.Archived, message)
+
+    private fun deleted(message: MessageUiModel = message()) = comesBack(ConversationState.Deleted, message)
 
     @Test
     fun aMessageAfterTheArchiveUnarchives() = assertTrue(archived())
 
+    /** A reaction, an edit or a read time arrives as the whole message, which came when it came. */
     @Test
     fun aMessageFromBeforeTheArchiveOrAtItsInstantLeavesItArchived() {
         assertFalse(archived(message(999)), "archiving a thread must stick")
         assertFalse(archived(message(1_000)))
+        assertFalse(archived(message(999).copy(isEdited = true, modified = Instant.fromEpochMilliseconds(2_000))))
+    }
+
+    @Test
+    fun whenItArrivedCountsNotWhenItWasWritten() {
+        assertTrue(archived(message(999).copy(created = Instant.fromEpochMilliseconds(2_000))))
+        assertFalse(archived(message(2_000).copy(created = Instant.fromEpochMilliseconds(999))))
     }
 
     @Test
@@ -42,43 +56,45 @@ class BringsBackTest {
 
     @Test
     fun archivedBeforeTheTimeWasKeptOnlyAMessageHeardLiveUnarchives() {
-        assertFalse(archived(since = null), "there is nothing to compare with")
-        assertTrue(archived(since = null, live = true))
+        fun archived(message: MessageUiModel = message(), live: Boolean = true) =
+            bringsBack(ConversationState.Archived, since = null, message, me, isHeardLive = live)
+        assertFalse(archived(live = false), "there is nothing to compare with")
+        assertTrue(archived())
+        assertFalse(archived(message(from = me)))
+        assertFalse(archived(message(isDeleted = true)))
     }
 
     @Test
-    fun heardLiveEveryMessageUnarchives() = assertTrue(archived(message(999), live = true))
-
-    @Test
     fun aMessageAfterTheDeletionBringsTheChatBack() {
-        for (live in listOf(true, false)) {
-            assertTrue(deleted(live = live))
-            assertFalse(deleted(message(999), live), "what was deleted stays deleted")
-            assertFalse(deleted(message(1_000), live))
-        }
+        assertTrue(deleted())
+        assertFalse(deleted(message(999)), "what was deleted stays deleted")
+        assertFalse(deleted(message(1_000)))
     }
 
     /** Who wrote it first says where it comes from, not who sent it here. */
     @Test
-    fun ourOwnWordsForwardedToUsBringADeletedChatBack() {
-        for (live in listOf(true, false)) assertTrue(deleted(message().copy(originalAuthor = me), live))
+    fun ourOwnWordsForwardedToUsBringTheChatBack() {
+        for (author in listOf(me, null)) {
+            assertTrue(archived(message().copy(originalAuthor = author)))
+            assertTrue(deleted(message().copy(originalAuthor = author)))
+        }
     }
 
     @Test
-    fun aDeletedGroupStaysAway() {
-        for (live in listOf(true, false)) assertFalse(deleted(message(conversationId = Uuid.random()), live))
-    }
+    fun aDeletedGroupStaysAway() = assertFalse(deleted(message(conversationId = Uuid.random())))
 
     @Test
-    fun aDeletedMessageLeavesADeletedChatAway() {
-        for (live in listOf(true, false)) assertFalse(deleted(message(isDeleted = true), live))
+    fun aDeletedMessageBringsNothingBack() {
+        assertFalse(archived(message(isDeleted = true)))
+        assertFalse(deleted(message(isDeleted = true)))
     }
 
     @Test
     fun ourOwnMessageBringsNothingBack() {
-        for (live in listOf(true, false)) {
-            assertFalse(archived(message(from = me), live = live))
-            for (own in listOf(me, null)) assertFalse(deleted(message(from = own), live))
+        // Our server writes no author on what we send.
+        for (own in listOf(message(from = me), message(from = me).copy(originalAuthor = null), message(from = null))) {
+            assertFalse(archived(own))
+            assertFalse(deleted(own))
         }
     }
 
@@ -89,16 +105,16 @@ class BringsBackTest {
             message().copy(dataType = ChatProtocol.ChatMomentMessageDataType),
             message().copy(dataType = ChatProtocol.ChatAgentUiActionMessageDataType),
         )
-        for (message in skipped) for (live in listOf(true, false)) {
-            assertFalse(archived(message, live = live))
-            assertFalse(deleted(message, live))
+        for (message in skipped) {
+            assertFalse(archived(message))
+            assertFalse(deleted(message))
         }
     }
 
     @Test
     fun otherStatesAreNeverTouched() {
-        for (state in ConversationState.entries - setOf(ConversationState.Archived, ConversationState.Deleted)) for (live in listOf(true, false)) {
-            assertFalse(bringsBack(state, since, message(), me, live), "$state must not be flipped to Active")
+        for (state in ConversationState.entries - setOf(ConversationState.Archived, ConversationState.Deleted)) {
+            assertFalse(comesBack(state, message()), "$state must not be flipped to Active")
         }
     }
 }

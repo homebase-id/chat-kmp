@@ -4,6 +4,10 @@ import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.FileMetadata
+import id.homebase.api.client.drives.files.LocalAppMetadata
+import id.homebase.api.client.drives.files.ReactionEntry
+import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -57,6 +61,11 @@ class DeletedChatComesBackTest {
         service.deleteConversation(chat)
         arrives(fileWith(chat, ArchivalStatus.Removed, at))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
+    }
+
+    private suspend fun ConversationListHarness.isArchived(id: Uuid = chat) {
+        service.archiveConversation(id)
+        awaitList { it.row(id)?.awaySince != null }
     }
 
     /** What a sync does once it has stopped, here until it is done. */
@@ -293,8 +302,7 @@ class DeletedChatComesBackTest {
         val group = Uuid.random()
         for (id in listOf(group, chat)) withTheChat {
             fixture.seedGroup(group, others = listOf(alice.domainName, "bob.test"))
-            service.archiveConversation(id)
-            awaitList { it.row(id)?.awaySince != null }
+            isArchived(id)
             val file = changed(id)
             fixture.insertHomebaseFile(file)
             bringingBack { arrives(textMessage(id, "before it", deletion - 1, alice)) }
@@ -451,14 +459,79 @@ class DeletedChatComesBackTest {
     @Test
     fun anArchivedOneComesBackTheSameWay() {
         for (live in listOf(true, false)) withTheChat {
-            service.archiveConversation(chat)
-            awaitList { it.row(chat)?.awaySince != null }
+            isArchived()
             val message = textMessage(chat, "are you there", deletion, alice)
             if (live) arrives(message) else restarts(message)
             assertBack("are you there")
             awaitSaved { it?.archivedAt == null }
             restarts()
             assertBack("are you there")
+        }
+    }
+
+    /** Runs [act] in the chat, archived with two of Alice's messages from before it unread, and then she writes again. */
+    private fun staysArchivedUntilSheWrites(act: suspend ConversationListHarness.(HomebaseFile) -> Unit) = withTheChat {
+        val before = System.currentTimeMillis() - 1_000
+        val old = List(2) { textMessage(chat, "old $it", before + it, alice) }
+        old.forEach { fixture.insertHomebaseFile(it) }
+        loads()
+        stream.enrichAllConversationsWithUnreadCounts("test")
+        assertEquals(2, row?.unreadCount)
+        isArchived()
+
+        act(old.last())
+        takesInWhatCame()
+        assertEquals(ConversationState.Archived, row?.conversationState)
+        restarts()
+        assertEquals(ConversationState.Archived, row?.conversationState)
+
+        arrives(textMessage(chat, "new", deletion, alice))
+        awaitList { it.row(chat)?.conversationState == ConversationState.Active }
+    }
+
+    private fun HomebaseFile.changed(change: FileMetadata.() -> FileMetadata) =
+        copy(fileMetadata = fileMetadata.change().copy(updated = UnixTimeUtc(deletion)))
+
+    private val heart = """{"emoji":"❤️"}"""
+
+    @Test
+    fun ourReactionLeavesItArchivedAndSoDoesTakingItBack() = staysArchivedUntilSheWrites { message ->
+        repeat(2) {
+            fixture.optimisticWriter.toggleReaction(fixture.chatDriveId, message.fileMetadata.appData.uniqueId!!, heart) { emptyList() }
+            takesInWhatCame()
+            assertEquals(ConversationState.Archived, row?.conversationState)
+        }
+    }
+
+    @Test
+    fun theirReactionLeavesItArchived() = staysArchivedUntilSheWrites { message ->
+        arrives(message.changed { copy(reactionPreview = ReactionSummary(reactions = mapOf(heart to ReactionEntry(heart, 1, heart)))) })
+    }
+
+    @Test
+    fun readingItLeavesItArchived() = staysArchivedUntilSheWrites { message ->
+        reads(message)
+        arrives(message.changed { copy(localAppData = LocalAppMetadata(readTime = UnixTimeUtc(deletion))) })
+    }
+
+    @Test
+    fun anEditOrADeletionLeavesItArchived() {
+        staysArchivedUntilSheWrites { message ->
+            arrives(message.changed { copy(appData = appData.copy(content = """{"message":"other words","isEdited":true}""")) })
+        }
+        staysArchivedUntilSheWrites { arrives(it.deletedToo()) }
+    }
+
+    @Test
+    fun anArchivedOneIsBackAlsoWhenTheNewestOfSeveralIsDeletedAgain() {
+        for (live in listOf(true, false)) withTheChat {
+            isArchived()
+            val messages = arrayOf(
+                textMessage(chat, "still there", deletion, alice),
+                textMessage(chat, "", deletion + 1_000, alice).copy(fileState = FileState.Deleted),
+            )
+            if (live) messages.forEach { arrives(it) } else restarts(*messages)
+            awaitList { it.row(chat)?.conversationState == ConversationState.Active }
         }
     }
 
